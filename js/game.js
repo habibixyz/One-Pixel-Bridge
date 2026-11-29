@@ -55,6 +55,12 @@ const playerTag = document.getElementById('player-tag');
 const playerTagName = document.getElementById('player-tag-name');
 const btnChangeName = document.getElementById('btn-change-name');
 
+const btnModeSolo = document.getElementById('btn-mode-solo');
+const btnModeDuo = document.getElementById('btn-mode-duo');
+const duoPill = document.getElementById('duo-pill');
+const startTitleEl = startPrompt.querySelector('.game-title');
+const startSubEl = startPrompt.querySelector('.game-subtitle');
+
 // Constants
 const BRIDGE_GROW_SPEED = 360; // px per second
 const WALK_SPEED = 290;
@@ -112,6 +118,11 @@ const state = {
   flipProgress: 0,
   lastTime: 0,
   isHolding: false,
+
+  mode: 'solo', // 'solo' | 'duo'
+  duoTurn: 1,
+  duoScores: [0, 0],
+  duoPerfects: [0, 0],
 };
 
 function applyThemeToUI(theme) {
@@ -125,6 +136,7 @@ function applyThemeToUI(theme) {
     root.setProperty('--sky-title-shadow', 'none');
     root.setProperty('--sky-input-bg', 'rgba(24, 22, 20, 0.06)');
     root.setProperty('--sky-input-border', 'rgba(24, 22, 20, 0.22)');
+    root.setProperty('--sky-btn-active-fg', '#eae4d7');
   } else {
     root.setProperty('--sky-fg', 'rgba(255, 255, 255, 0.94)');
     root.setProperty('--sky-muted', 'rgba(255, 255, 255, 0.64)');
@@ -134,7 +146,12 @@ function applyThemeToUI(theme) {
     root.setProperty('--sky-title-shadow', '0 8px 30px rgba(0, 0, 0, 0.35)');
     root.setProperty('--sky-input-bg', 'rgba(255, 255, 255, 0.08)');
     root.setProperty('--sky-input-border', 'rgba(255, 255, 255, 0.22)');
+    root.setProperty('--sky-btn-active-fg', '#0d111a');
   }
+}
+
+function getAnchorLeft() {
+  return state.width < 520 ? 32 : Math.max(48, Math.floor(state.width * 0.16));
 }
 
 function resize() {
@@ -144,6 +161,10 @@ function resize() {
   canvas.width = Math.floor(state.width * state.dpr);
   canvas.height = Math.floor(state.height * state.dpr);
   state.groundY = Math.floor(state.height * 0.66);
+
+  if (state.phase !== 'FALLING' && state.phase !== 'GAMEOVER') {
+    state.runner.y = state.groundY;
+  }
 
   if (state.ambientMotes.length === 0) {
     initAmbientMotes();
@@ -166,8 +187,8 @@ function initAmbientMotes() {
 
 function spawnNextPlatform() {
   const prev = state.platforms[state.platforms.length - 1];
-  const minGap = Math.max(48, Math.min(80, state.width * 0.08));
-  const maxGap = Math.min(260, state.width * 0.42);
+  const minGap = state.width < 520 ? 36 : Math.max(48, Math.min(80, state.width * 0.08));
+  const maxGap = Math.min(240, state.width * (state.width < 520 ? 0.52 : 0.40));
   const gap = minGap + Math.random() * (maxGap - minGap);
 
   const activeMod = modifiers.active;
@@ -182,9 +203,17 @@ function spawnNextPlatform() {
   });
 }
 
-function resetGame() {
+function resetGame(keepDuoMatch = false) {
   sound.stopStretch();
   modifiers.reset();
+
+  if (!keepDuoMatch) {
+    state.duoTurn = 1;
+    state.duoScores = [0, 0];
+    state.duoPerfects = [0, 0];
+    startTitleEl.textContent = 'One-Pixel Bridge';
+    startSubEl.innerHTML = 'Hold anywhere or press <kbd>Space</kbd> to grow. Release to drop.';
+  }
 
   state.phase = 'IDLE';
   state.score = 0;
@@ -197,8 +226,8 @@ function resetGame() {
   state.particles = [];
   state.windLines = [];
 
-  const anchorLeft = Math.max(48, Math.floor(state.width * 0.16));
-  const firstW = 86;
+  const anchorLeft = getAnchorLeft();
+  const firstW = state.width < 520 ? 74 : 86;
 
   state.platforms = [{ x: anchorLeft, w: firstW }];
   spawnNextPlatform();
@@ -246,6 +275,15 @@ function updateHUD() {
     modifierName.textContent = `${modifiers.active.name} (${modifiers.remaining})`;
   } else {
     modifierBadge.classList.add('hidden');
+  }
+
+  if (state.mode === 'duo') {
+    const p1 = state.duoTurn === 1 ? state.score : state.duoScores[0];
+    const p2 = state.duoTurn === 2 ? state.score : state.duoScores[1];
+    duoPill.textContent = `P${state.duoTurn} TURN · P1 ${p1} - ${p2} P2`;
+    duoPill.classList.remove('hidden');
+  } else {
+    duoPill.classList.add('hidden');
   }
 }
 
@@ -405,13 +443,43 @@ function finishCrossing() {
   state.currentIndex += 1;
   spawnNextPlatform();
   const newCurr = state.platforms[state.currentIndex];
-  const anchorLeft = Math.max(48, Math.floor(state.width * 0.16));
+  const anchorLeft = getAnchorLeft();
   state.targetCameraX = newCurr.x - anchorLeft;
   state.phase = 'SHIFTING';
 }
 
 function triggerGameOver() {
+  if (state.mode === 'duo' && state.duoTurn === 1) {
+    state.duoScores[0] = state.score;
+    state.duoPerfects[0] = state.perfects;
+    state.duoTurn = 2;
+    startTitleEl.textContent = "Player 2's Turn";
+    startSubEl.textContent = `Player 1 scored ${state.score}. Pass the device and beat it!`;
+    resetGame(true);
+    return;
+  }
+
   state.phase = 'GAMEOVER';
+
+  if (state.mode === 'duo') {
+    state.duoScores[1] = state.score;
+    state.duoPerfects[1] = state.perfects;
+    const [p1, p2] = state.duoScores;
+    updateHUD();
+
+    gameoverReason.textContent =
+      p1 === p2 ? '2P DUO · TIE GAME!' : p1 > p2 ? '2P DUO · PLAYER 1 WINS!' : '2P DUO · PLAYER 2 WINS!';
+    finalScoreEl.textContent = `${p1} - ${p2}`;
+    finalBestEl.textContent = String(Math.max(p1, p2));
+    finalPerfectsEl.textContent = `${state.duoPerfects[0]}/${state.duoPerfects[1]}`;
+    newBestBanner.classList.add('hidden');
+    worldRankBanner.classList.add('hidden');
+    submitScoreRow.classList.add('hidden');
+    submitStatus.classList.add('hidden');
+    gameoverModal.classList.remove('hidden');
+    return;
+  }
+
   const isNewBest = store.recordRun(state.score, state.perfects);
   updateHUD();
 
@@ -858,7 +926,17 @@ window.addEventListener('keyup', (e) => {
   }
 });
 
-btnRestart.addEventListener('click', resetGame);
+btnRestart.addEventListener('click', () => resetGame(false));
+
+function setGameMode(mode) {
+  state.mode = mode;
+  btnModeSolo.classList.toggle('active', mode === 'solo');
+  btnModeDuo.classList.toggle('active', mode === 'duo');
+  resetGame(false);
+}
+
+btnModeSolo.addEventListener('click', () => setGameMode('solo'));
+btnModeDuo.addEventListener('click', () => setGameMode('duo'));
 
 btnShare.addEventListener('click', async () => {
   const rankLine = !worldRankBanner.classList.contains('hidden')

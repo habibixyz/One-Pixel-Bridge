@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>One-Pixel Bridge</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -27,6 +27,7 @@
       </div>
 
       <div class="hud-center">
+        <div class="duo-pill hidden" id="duo-pill">P1 TURN · 0 - 0</div>
         <div class="modifier-badge hidden" id="modifier-badge">
           <span class="modifier-dot"></span>
           <span id="modifier-name">CROSSWIND</span>
@@ -76,6 +77,10 @@
     <div class="overlay-prompt" id="start-prompt">
       <h1 class="game-title">One-Pixel Bridge</h1>
       <p class="game-subtitle">Hold anywhere or press <kbd>Space</kbd> to grow. Release to drop.</p>
+      <div class="mode-switch" id="mode-switch" role="group" aria-label="Game mode">
+        <button type="button" class="mode-btn active" id="btn-mode-solo">Solo</button>
+        <button type="button" class="mode-btn" id="btn-mode-duo">2P Duo</button>
+      </div>
       <div class="join-bar" id="join-bar">
         <input type="text" id="join-name-input" class="name-input" maxlength="18" placeholder="Choose a unique name" aria-label="Choose a unique player name" />
         <button class="btn-submit" id="btn-join-save">Claim</button>
