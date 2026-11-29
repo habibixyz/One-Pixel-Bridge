@@ -114,6 +114,29 @@ const state = {
   isHolding: false,
 };
 
+function applyThemeToUI(theme) {
+  const root = document.documentElement.style;
+  if (theme.isLight) {
+    root.setProperty('--sky-fg', 'rgba(24, 22, 20, 0.92)');
+    root.setProperty('--sky-muted', 'rgba(24, 22, 20, 0.65)');
+    root.setProperty('--sky-accent', '#b53127');
+    root.setProperty('--sky-kbd-bg', 'rgba(24, 22, 20, 0.08)');
+    root.setProperty('--sky-kbd-border', 'rgba(24, 22, 20, 0.24)');
+    root.setProperty('--sky-title-shadow', 'none');
+    root.setProperty('--sky-input-bg', 'rgba(24, 22, 20, 0.06)');
+    root.setProperty('--sky-input-border', 'rgba(24, 22, 20, 0.22)');
+  } else {
+    root.setProperty('--sky-fg', 'rgba(255, 255, 255, 0.94)');
+    root.setProperty('--sky-muted', 'rgba(255, 255, 255, 0.64)');
+    root.setProperty('--sky-accent', theme.accent || '#f5c26b');
+    root.setProperty('--sky-kbd-bg', 'rgba(255, 255, 255, 0.14)');
+    root.setProperty('--sky-kbd-border', 'rgba(255, 255, 255, 0.24)');
+    root.setProperty('--sky-title-shadow', '0 8px 30px rgba(0, 0, 0, 0.35)');
+    root.setProperty('--sky-input-bg', 'rgba(255, 255, 255, 0.08)');
+    root.setProperty('--sky-input-border', 'rgba(255, 255, 255, 0.22)');
+  }
+}
+
 function resize() {
   state.dpr = Math.min(window.devicePixelRatio || 1, 2);
   state.width = window.innerWidth;
@@ -783,6 +806,7 @@ function renderThemesModal() {
     item.addEventListener('click', () => {
       if (unlocked) {
         store.selectTheme(theme.id);
+        applyThemeToUI(theme);
         renderThemesModal();
       }
     });
@@ -995,6 +1019,7 @@ btnChangeName.addEventListener('click', () => {
 window.addEventListener('resize', resize);
 
 // Boot
+applyThemeToUI(store.getActiveTheme());
 syncSoundIcons();
 syncPlayerNameUI();
 resize();
