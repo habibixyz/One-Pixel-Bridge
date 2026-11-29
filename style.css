@@ -665,6 +665,30 @@ kbd {
   border-color: #f5c26b;
 }
 
+.stats-footer {
+  position: absolute;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  right: max(18px, env(safe-area-inset-right));
+  z-index: 9;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.78);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+
+.stats-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #6ee7b7;
+  box-shadow: 0 0 6px rgba(110, 231, 183, 0.8);
+}
+
 /* Worldwide Rank & Score Submission */
 .world-rank-banner {
   font-family: var(--font-mono);

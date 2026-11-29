@@ -2,6 +2,7 @@ import { sound } from './audio.js';
 import { THEMES, store } from './themes.js';
 import { ModifierManager } from './modifiers.js';
 import { leaderboard } from './leaderboard.js';
+import { stats } from './stats.js';
 
 const canvas = document.getElementById('game-canvas');
 const ctx = canvas.getContext('2d');
@@ -60,6 +61,7 @@ const btnModeDuo = document.getElementById('btn-mode-duo');
 const duoPill = document.getElementById('duo-pill');
 const startTitleEl = startPrompt.querySelector('.game-title');
 const startSubEl = startPrompt.querySelector('.game-subtitle');
+const statsText = document.getElementById('stats-text');
 
 // Constants
 const BRIDGE_GROW_SPEED = 360; // px per second
@@ -337,6 +339,10 @@ function beginHold() {
   state.isHolding = true;
   state.phase = 'GROWING';
   startPrompt.classList.add('hidden');
+
+  if (state.score === 0 && state.currentIndex === 0) {
+    stats.recordPlay();
+  }
 
   const curr = state.platforms[state.currentIndex];
   state.bridge.x = curr.x + curr.w;
@@ -1102,4 +1108,8 @@ syncSoundIcons();
 syncPlayerNameUI();
 resize();
 resetGame();
+stats.start(({ online, plays }) => {
+  const playsLabel = plays > 0 ? ` · ${plays.toLocaleString()} plays` : '';
+  statsText.textContent = `${online} online${playsLabel}`;
+});
 requestAnimationFrame(loop);
