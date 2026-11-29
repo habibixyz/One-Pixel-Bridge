@@ -421,9 +421,7 @@ function triggerGameOver() {
       .then(({ rank, topPct }) => {
         worldRankBanner.textContent = `WORLD RANK #${rank} · TOP ${topPct}%`;
         worldRankBanner.classList.remove('hidden');
-        submitStatus.textContent = leaderboard.isLive
-          ? `Posted as ${savedName}`
-          : `Saved locally as ${savedName} (connect Supabase to go worldwide)`;
+        submitStatus.textContent = `Posted as ${savedName}`;
         submitStatus.classList.remove('hidden');
       })
       .catch(() => {
@@ -872,9 +870,7 @@ btnSubmitScore.addEventListener('click', async () => {
     worldRankBanner.textContent = `WORLD RANK #${rank} · TOP ${topPct}%`;
     worldRankBanner.classList.remove('hidden');
     btnSubmitScore.textContent = 'Posted!';
-    submitStatus.textContent = leaderboard.isLive
-      ? 'Saved to worldwide leaderboard'
-      : 'Saved locally (add Supabase keys in js/leaderboard.js to go live)';
+    submitStatus.textContent = 'Saved to worldwide leaderboard';
     submitStatus.classList.remove('hidden');
   } catch (_) {
     btnSubmitScore.disabled = false;
@@ -886,17 +882,13 @@ btnSubmitScore.addEventListener('click', async () => {
 
 async function openLeaderboardModal() {
   leaderboardModal.classList.remove('hidden');
-  leaderboardModeSub.textContent = leaderboard.isLive
-    ? 'Live worldwide rankings'
-    : 'Supabase not connected yet · showing local runs only';
+  leaderboardModeSub.textContent = 'Live worldwide rankings';
   leaderboardList.innerHTML = '<div class="leaderboard-empty">Loading rankings...</div>';
 
   try {
     const rows = await leaderboard.fetchTopScores(20);
     if (!rows.length) {
-      leaderboardList.innerHTML = leaderboard.isLive
-        ? '<div class="leaderboard-empty">No scores yet. Play a round to claim #1!</div>'
-        : '<div class="leaderboard-empty">No runs yet. Play a round, or add your Supabase keys in js/leaderboard.js to compete worldwide.</div>';
+      leaderboardList.innerHTML = '<div class="leaderboard-empty">No scores yet. Play a round to claim #1!</div>';
       return;
     }
 
