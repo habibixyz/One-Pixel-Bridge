@@ -1,22 +1,43 @@
 /**
  * Lightweight Firebase Firestore REST Leaderboard Client (zero SDK dependencies).
+ * Enforces unique player names: 1 player_name = 1 Firestore document + private player_token.
  * Project: one-pixel-bridge
  */
 const FIREBASE_PROJECT_ID = 'one-pixel-bridge';
 const FIRESTORE_BASE = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents`;
 
 const PLAYER_NAME_KEY = 'opb_player_name_v1';
+const PLAYER_TOKEN_KEY = 'opb_player_token_v1';
 
 export class LeaderboardClient {
   constructor() {
     this.isLive = true;
   }
 
+  getPlayerToken() {
+    let token = localStorage.getItem(PLAYER_TOKEN_KEY);
+    if (!token) {
+      token =
+        (crypto.randomUUID && crypto.randomUUID()) ||
+        `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+      localStorage.setItem(PLAYER_TOKEN_KEY, token);
+    }
+    return token;
+  }
+
   getSavedName() {
     return localStorage.getItem(PLAYER_NAME_KEY) || '';
   }
 
-  saveName(name) {
+  normalizeKey(name) {
+    return name
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_@-]/g, '_')
+      .slice(0, 24);
+  }
+
+  saveNameLocally(name) {
     const clean = name.trim().slice(0, 18);
     if (clean) {
       localStorage.setItem(PLAYER_NAME_KEY, clean);
@@ -30,7 +51,61 @@ export class LeaderboardClient {
       player_name: f.player_name?.stringValue || 'Anonymous',
       score: Number(f.score?.integerValue ?? f.score?.doubleValue ?? 0),
       perfects: Number(f.perfects?.integerValue ?? f.perfects?.doubleValue ?? 0),
+      player_token: f.player_token?.stringValue || '',
     };
+  }
+
+  /**
+   * Claims a unique player name in Firestore.
+   * Throws an Error('NAME_TAKEN') if another player already owns it.
+   */
+  async claimName(rawName) {
+    const cleanName = rawName.trim().slice(0, 18);
+    if (!cleanName) throw new Error('EMPTY_NAME');
+
+    const key = this.normalizeKey(cleanName);
+    const token = this.getPlayerToken();
+    const docUrl = `${FIRESTORE_BASE}/scores/${encodeURIComponent(key)}`;
+
+    const checkRes = await fetch(docUrl);
+    if (checkRes.ok) {
+      const existing = this.parseDoc(await checkRes.json());
+      if (existing.player_token && existing.player_token !== token) {
+        throw new Error('NAME_TAKEN');
+      }
+      // Already owned by this browser
+      this.saveNameLocally(existing.player_name || cleanName);
+      return existing.player_name || cleanName;
+    }
+
+    if (checkRes.status !== 404) {
+      throw new Error(`Firestore check failed (${checkRes.status})`);
+    }
+
+    // Create new unique player document
+    const createRes = await fetch(`${FIRESTORE_BASE}/scores?documentId=${encodeURIComponent(key)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          player_name: { stringValue: cleanName },
+          player_token: { stringValue: token },
+          score: { integerValue: '0' },
+          perfects: { integerValue: '0' },
+          created_at: { timestampValue: new Date().toISOString() },
+        },
+      }),
+    });
+
+    if (createRes.status === 409) {
+      throw new Error('NAME_TAKEN');
+    }
+    if (!createRes.ok) {
+      throw new Error(`Firestore claim failed (${createRes.status})`);
+    }
+
+    this.saveNameLocally(cleanName);
+    return cleanName;
   }
 
   async fetchTopScores(limit = 20) {
@@ -40,6 +115,13 @@ export class LeaderboardClient {
       body: JSON.stringify({
         structuredQuery: {
           from: [{ collectionId: 'scores' }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: 'score' },
+              op: 'GREATER_THAN',
+              value: { integerValue: '0' },
+            },
+          },
           orderBy: [{ field: { fieldPath: 'score' }, direction: 'DESCENDING' }],
           limit,
         },
@@ -57,27 +139,45 @@ export class LeaderboardClient {
       .sort((a, b) => b.score - a.score || b.perfects - a.perfects);
   }
 
+  /**
+   * Updates the player's single leaderboard document if this run beats their previous best.
+   */
   async submitScore(playerName, score, perfects) {
-    const cleanName = this.saveName(playerName) || 'Anonymous';
+    const cleanName = await this.claimName(playerName);
+    const key = this.normalizeKey(cleanName);
+    const token = this.getPlayerToken();
+    const docUrl = `${FIRESTORE_BASE}/scores/${encodeURIComponent(key)}`;
 
-    const res = await fetch(`${FIRESTORE_BASE}/scores`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        fields: {
-          player_name: { stringValue: cleanName },
-          score: { integerValue: String(Math.floor(score)) },
-          perfects: { integerValue: String(Math.floor(perfects)) },
-          created_at: { timestampValue: new Date().toISOString() },
-        },
-      }),
-    });
-
-    if (!res.ok) {
-      throw new Error(`Firestore write failed (${res.status})`);
+    const existingRes = await fetch(docUrl);
+    let prevScore = 0;
+    let prevPerfects = 0;
+    if (existingRes.ok) {
+      const existing = this.parseDoc(await existingRes.json());
+      prevScore = existing.score;
+      prevPerfects = existing.perfects;
     }
 
-    return this.getRankSummary(score);
+    if (score > prevScore || (score === prevScore && perfects > prevPerfects)) {
+      const patchRes = await fetch(docUrl, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fields: {
+            player_name: { stringValue: cleanName },
+            player_token: { stringValue: token },
+            score: { integerValue: String(Math.floor(score)) },
+            perfects: { integerValue: String(Math.floor(perfects)) },
+            created_at: { timestampValue: new Date().toISOString() },
+          },
+        }),
+      });
+
+      if (!patchRes.ok) {
+        throw new Error(`Firestore update failed (${patchRes.status})`);
+      }
+    }
+
+    return this.getRankSummary(Math.max(score, prevScore));
   }
 
   async getRankSummary(score) {

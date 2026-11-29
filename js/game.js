@@ -50,6 +50,7 @@ const submitStatus = document.getElementById('submit-status');
 const joinBar = document.getElementById('join-bar');
 const joinNameInput = document.getElementById('join-name-input');
 const btnJoinSave = document.getElementById('btn-join-save');
+const joinError = document.getElementById('join-error');
 const playerTag = document.getElementById('player-tag');
 const playerTagName = document.getElementById('player-tag-name');
 const btnChangeName = document.getElementById('btn-change-name');
@@ -271,12 +272,6 @@ function beginHold() {
   if (document.activeElement === joinNameInput) return;
   if (state.phase === 'GAMEOVER') return;
   if (state.phase !== 'IDLE') return;
-
-  // Auto-save if user typed a name in join input without clicking Set Name
-  if (!leaderboard.getSavedName() && joinNameInput.value.trim()) {
-    leaderboard.saveName(joinNameInput.value);
-    syncPlayerNameUI();
-  }
 
   state.isHolding = true;
   state.phase = 'GROWING';
@@ -872,10 +867,13 @@ btnSubmitScore.addEventListener('click', async () => {
     btnSubmitScore.textContent = 'Posted!';
     submitStatus.textContent = 'Saved to worldwide leaderboard';
     submitStatus.classList.remove('hidden');
-  } catch (_) {
+  } catch (err) {
     btnSubmitScore.disabled = false;
     btnSubmitScore.textContent = 'Post Score';
-    submitStatus.textContent = 'Could not post score. Try again.';
+    submitStatus.textContent =
+      err?.message === 'NAME_TAKEN'
+        ? 'That name is already taken — choose another.'
+        : 'Could not post score. Try again.';
     submitStatus.classList.remove('hidden');
   }
 });
@@ -965,11 +963,26 @@ themesModal.addEventListener('click', (e) => {
   }
 });
 
-btnJoinSave.addEventListener('click', () => {
+btnJoinSave.addEventListener('click', async () => {
   const val = joinNameInput.value.trim();
   if (!val) return;
-  leaderboard.saveName(val);
-  syncPlayerNameUI();
+  joinError.classList.add('hidden');
+  btnJoinSave.disabled = true;
+  btnJoinSave.textContent = '...';
+
+  try {
+    await leaderboard.claimName(val);
+    syncPlayerNameUI();
+  } catch (err) {
+    joinError.textContent =
+      err?.message === 'NAME_TAKEN'
+        ? 'That name is already taken — choose another.'
+        : 'Could not claim name (check Firestore rules).';
+    joinError.classList.remove('hidden');
+  } finally {
+    btnJoinSave.disabled = false;
+    btnJoinSave.textContent = 'Claim';
+  }
 });
 
 btnChangeName.addEventListener('click', () => {

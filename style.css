@@ -229,8 +229,14 @@ kbd {
   display: flex;
   gap: 8px;
   max-width: 320px;
-  margin: 0 auto 18px;
+  margin: 0 auto 8px;
   pointer-events: auto;
+}
+
+.join-error {
+  font-size: 12px;
+  color: #f08a7b;
+  margin-bottom: 12px;
 }
 
 .player-tag {

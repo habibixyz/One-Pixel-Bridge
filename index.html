@@ -76,9 +76,10 @@
       <h1 class="game-title">One-Pixel Bridge</h1>
       <p class="game-subtitle">Hold anywhere or press <kbd>Space</kbd> to grow. Release to drop.</p>
       <div class="join-bar" id="join-bar">
-        <input type="text" id="join-name-input" class="name-input" maxlength="18" placeholder="Enter your player name" aria-label="Enter your player name" />
-        <button class="btn-submit" id="btn-join-save">Set Name</button>
+        <input type="text" id="join-name-input" class="name-input" maxlength="18" placeholder="Choose a unique name" aria-label="Choose a unique player name" />
+        <button class="btn-submit" id="btn-join-save">Claim</button>
       </div>
+      <p class="join-error hidden" id="join-error"></p>
       <p class="player-tag hidden" id="player-tag">Playing as <strong id="player-tag-name"></strong> · <button type="button" class="link-btn" id="btn-change-name">change</button></p>
       <span class="tap-hint">Hold to begin</span>
     </div>
