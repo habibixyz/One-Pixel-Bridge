@@ -3,6 +3,8 @@ import { THEMES, store } from './themes.js';
 import { ModifierManager } from './modifiers.js';
 import { leaderboard } from './leaderboard.js';
 import { stats } from './stats.js';
+import { getDailyKey, getDailyNumber, hashSeed, createSeededRng } from './daily.js';
+import { rooms } from './rooms.js';
 
 const canvas = document.getElementById('game-canvas');
 const ctx = canvas.getContext('2d');
@@ -57,7 +59,20 @@ const playerTagName = document.getElementById('player-tag-name');
 const btnChangeName = document.getElementById('btn-change-name');
 
 const btnModeSolo = document.getElementById('btn-mode-solo');
-const btnModeDuo = document.getElementById('btn-mode-duo');
+const btnModeDaily = document.getElementById('btn-mode-daily');
+const btnModeLive = document.getElementById('btn-mode-live');
+const tapHint = document.getElementById('tap-hint');
+const liveLobby = document.getElementById('live-lobby');
+const liveSetup = document.getElementById('live-setup');
+const btnCreateRoom = document.getElementById('btn-create-room');
+const roomCodeInput = document.getElementById('room-code-input');
+const btnJoinRoom = document.getElementById('btn-join-room');
+const liveRoomInfo = document.getElementById('live-room-info');
+const liveRoomBadge = document.getElementById('live-room-badge');
+const btnCopyInvite = document.getElementById('btn-copy-invite');
+const btnLeaveRoom = document.getElementById('btn-leave-room');
+const liveRoomStatus = document.getElementById('live-room-status');
+const liveError = document.getElementById('live-error');
 const duoPill = document.getElementById('duo-pill');
 const startTitleEl = startPrompt.querySelector('.game-title');
 const startSubEl = startPrompt.querySelector('.game-subtitle');
@@ -111,6 +126,8 @@ const state = {
     targetX: 0,
     willSurvive: false,
     wasPerfect: false,
+    wasClutch: false,
+    clutchPx: 0,
     scarfPoints: [],
   },
 
@@ -121,10 +138,11 @@ const state = {
   lastTime: 0,
   isHolding: false,
 
-  mode: 'solo', // 'solo' | 'duo'
-  duoTurn: 1,
-  duoScores: [0, 0],
-  duoPerfects: [0, 0],
+  mode: 'solo', // 'solo' | 'daily' | 'live'
+  rng: Math.random,
+  dailyKey: getDailyKey(),
+  liveRound: 0,
+  runHistory: [],
 };
 
 function applyThemeToUI(theme) {
@@ -191,13 +209,13 @@ function spawnNextPlatform() {
   const prev = state.platforms[state.platforms.length - 1];
   const minGap = state.width < 520 ? 36 : Math.max(48, Math.min(80, state.width * 0.08));
   const maxGap = Math.min(240, state.width * (state.width < 520 ? 0.52 : 0.40));
-  const gap = minGap + Math.random() * (maxGap - minGap);
+  const gap = minGap + state.rng() * (maxGap - minGap);
 
   const activeMod = modifiers.active;
   const widthScale = activeMod ? activeMod.targetWidthScale : 1.0;
   const baseMinW = 44;
   const baseMaxW = 108;
-  const w = Math.max(26, (baseMinW + Math.random() * (baseMaxW - baseMinW)) * widthScale);
+  const w = Math.max(26, (baseMinW + state.rng() * (baseMaxW - baseMinW)) * widthScale);
 
   state.platforms.push({
     x: prev.x + prev.w + gap,
@@ -205,22 +223,45 @@ function spawnNextPlatform() {
   });
 }
 
-function resetGame(keepDuoMatch = false) {
+function resetGame() {
   sound.stopStretch();
   modifiers.reset();
 
-  if (!keepDuoMatch) {
-    state.duoTurn = 1;
-    state.duoScores = [0, 0];
-    state.duoPerfects = [0, 0];
+  if (state.mode === 'daily') {
+    state.dailyKey = getDailyKey();
+    state.rng = createSeededRng(hashSeed(`opb-daily-${state.dailyKey}`));
+  } else if (state.mode === 'live' && rooms.room) {
+    state.liveRound = rooms.room.round;
+    state.rng = createSeededRng(rooms.room.seed);
+  } else {
+    state.rng = Math.random;
+  }
+
+  if (state.mode === 'daily') {
+    const dailyNum = getDailyNumber(state.dailyKey);
+    const dailyBest = store.getDailyBest(state.dailyKey);
+    const streak = store.getDailyStreak(state.dailyKey);
+    startTitleEl.textContent = `Daily #${dailyNum}`;
+    const streakPart = streak > 0 ? ` · Streak: ${streak}🔥` : '';
+    startSubEl.textContent = `Same bridges for everyone today · Best: ${dailyBest}${streakPart}`;
+  } else if (state.mode === 'live') {
+    startTitleEl.textContent = rooms.room ? `1v1 · Round ${rooms.room.round}` : '1v1 Live';
+    startSubEl.textContent = rooms.room
+      ? 'Both players race at the same time on the same bridges. Hold to begin!'
+      : 'Both players race at the same time on the same bridges. Highest score wins!';
+  } else {
     startTitleEl.textContent = 'One-Pixel Bridge';
     startSubEl.innerHTML = 'Hold anywhere or press <kbd>Space</kbd> to grow. Release to drop.';
   }
+
+  tapHint.classList.toggle('hidden', state.mode === 'live' && !rooms.code);
+  syncPlayerNameUI();
 
   state.phase = 'IDLE';
   state.score = 0;
   state.perfects = 0;
   state.combo = 0;
+  state.runHistory = [];
   state.isHolding = false;
   state.hitStop = 0;
   state.shakeTime = 0;
@@ -263,7 +304,9 @@ function resetGame(keepDuoMatch = false) {
 
 function updateHUD() {
   scoreDisplay.textContent = String(state.score);
-  bestDisplay.textContent = String(store.data.bestScore);
+  const shownBest =
+    state.mode === 'daily' ? store.getDailyBest(state.dailyKey) : store.data.bestScore;
+  bestDisplay.textContent = String(shownBest);
 
   if (state.combo >= 2) {
     comboPill.classList.remove('hidden');
@@ -279,18 +322,26 @@ function updateHUD() {
     modifierBadge.classList.add('hidden');
   }
 
-  if (state.mode === 'duo') {
-    const p1 = state.duoTurn === 1 ? state.score : state.duoScores[0];
-    const p2 = state.duoTurn === 2 ? state.score : state.duoScores[1];
-    duoPill.textContent = `P${state.duoTurn} TURN · P1 ${p1} - ${p2} P2`;
+  if (state.mode === 'daily') {
+    const dailyNum = getDailyNumber(state.dailyKey);
+    const streak = store.getDailyStreak(state.dailyKey);
+    duoPill.textContent = streak > 0 ? `DAILY #${dailyNum} · 🔥${streak}` : `DAILY #${dailyNum}`;
+    duoPill.classList.remove('hidden');
+  } else if (state.mode === 'live' && rooms.room) {
+    const r = rooms.room;
+    const oppName = rooms.slot === 1 ? r.p2Name || 'Friend' : r.p1Name;
+    const oppScore = rooms.slot === 1 ? r.p2Score : r.p1Score;
+    const oppDone = rooms.slot === 1 ? r.p2Done : r.p1Done;
+    const oppTag = r.p2Name ? `${oppName} ${oppScore}${oppDone ? ' ✓' : ''}` : 'Waiting...';
+    duoPill.textContent = `ROOM #${r.code} · YOU ${state.score} vs ${oppTag}`;
     duoPill.classList.remove('hidden');
   } else {
     duoPill.classList.add('hidden');
   }
 }
 
-function showPerfectCallout(points) {
-  perfectCallout.textContent = `+${points} ONE-PIXEL PERFECT`;
+function showCallout(text) {
+  perfectCallout.textContent = text;
   perfectCallout.classList.remove('hidden');
   // Restart CSS animation cleanly
   void perfectCallout.offsetWidth;
@@ -318,6 +369,11 @@ function spawnBurst(x, y, color, count = 14) {
 }
 
 function syncPlayerNameUI() {
+  if (state.mode === 'live') {
+    joinBar.classList.add('hidden');
+    playerTag.classList.add('hidden');
+    return;
+  }
   const saved = leaderboard.getSavedName();
   if (saved) {
     joinBar.classList.add('hidden');
@@ -332,9 +388,10 @@ function syncPlayerNameUI() {
 function beginHold() {
   if (!themesModal.classList.contains('hidden')) return;
   if (!leaderboardModal.classList.contains('hidden')) return;
-  if (document.activeElement === joinNameInput) return;
+  if (document.activeElement === joinNameInput || document.activeElement === roomCodeInput) return;
   if (state.phase === 'GAMEOVER') return;
   if (state.phase !== 'IDLE') return;
+  if (state.mode === 'live' && !rooms.code) return;
 
   state.isHolding = true;
   state.phase = 'GROWING';
@@ -367,7 +424,7 @@ function endHold() {
   // Apply Crosswind modifier if active
   if (modifiers.active && modifiers.active.windOffsetRange > 0) {
     const range = modifiers.active.windOffsetRange;
-    const delta = (Math.random() * 2 - 1) * range;
+    const delta = (state.rng() * 2 - 1) * range;
     state.bridge.windApplied = delta;
     state.bridge.length = Math.max(12, state.bridge.length + delta);
 
@@ -386,22 +443,33 @@ function endHold() {
 
 function evaluateBridgeDrop() {
   sound.playDrop();
-  const curr = state.platforms[state.currentIndex];
   const next = state.platforms[state.currentIndex + 1];
   const tipX = state.bridge.x + state.bridge.length;
 
   const landed = tipX >= next.x && tipX <= next.x + next.w;
   const targetCenter = next.x + next.w / 2;
   const isPerfect = landed && Math.abs(tipX - targetCenter) <= PERFECT_HALF_WIDTH;
+  const edgeDist = landed ? Math.min(tipX - next.x, next.x + next.w - tipX) : Infinity;
+  const isClutch = landed && !isPerfect && edgeDist <= 3;
 
   state.runner.willSurvive = landed;
   state.runner.wasPerfect = isPerfect;
+  state.runner.wasClutch = isClutch;
+  state.runner.clutchPx = isClutch ? Math.max(1, Math.round(edgeDist)) : 0;
 
   if (landed) {
     state.runner.targetX = next.x + next.w - 16;
   } else {
     state.runner.targetX = tipX + 6;
-    state.failReason = tipX < next.x ? 'TOO SHORT' : 'OVERSHOT THE LEDGE';
+    const missPx = Math.max(
+      1,
+      Math.round(tipX < next.x ? next.x - tipX : tipX - (next.x + next.w))
+    );
+    if (missPx <= 8) {
+      state.failReason = tipX < next.x ? `SO CLOSE · ${missPx}PX SHORT` : `SO CLOSE · ${missPx}PX OVER`;
+    } else {
+      state.failReason = tipX < next.x ? 'TOO SHORT' : 'OVERSHOT THE LEDGE';
+    }
   }
 
   state.phase = 'WALKING';
@@ -411,6 +479,7 @@ function finishCrossing() {
   const theme = store.getActiveTheme();
 
   if (!state.runner.willSurvive) {
+    state.runHistory.push('X');
     state.phase = 'FALLING';
     state.runner.vy = 0;
     state.shakeTime = 0.22;
@@ -420,6 +489,7 @@ function finishCrossing() {
   }
 
   if (state.runner.wasPerfect) {
+    state.runHistory.push('P');
     state.combo += 1;
     state.perfects += 1;
     const bonus = Math.min(4, 1 + state.combo);
@@ -428,19 +498,32 @@ function finishCrossing() {
     state.shakeTime = 0.16;
     state.shakeIntensity = 4;
     sound.playPerfect(state.combo);
-    showPerfectCallout(bonus);
+    showCallout(`+${bonus} ONE-PIXEL PERFECT`);
 
     const next = state.platforms[state.currentIndex + 1];
     spawnBurst(next.x + next.w / 2, state.groundY, theme.accent, 18);
+  } else if (state.runner.wasClutch) {
+    state.runHistory.push('C');
+    state.combo = 0;
+    state.score += 2;
+    state.shakeTime = 0.1;
+    state.shakeIntensity = 2.5;
+    sound.playLand();
+    showCallout(`+2 CLUTCH · ${state.runner.clutchPx}PX SAVE`);
   } else {
+    state.runHistory.push('O');
     state.combo = 0;
     state.score += 1;
     sound.playLand();
   }
 
-  const startedMod = modifiers.onStep(state.score);
+  const startedMod = modifiers.onStep(state.score, state.rng);
   if (startedMod) {
     sound.playModifier();
+  }
+
+  if (state.mode === 'live' && rooms.code) {
+    rooms.syncProgress(state.score, false).catch(() => {});
   }
 
   updateHUD();
@@ -455,31 +538,57 @@ function finishCrossing() {
 }
 
 function triggerGameOver() {
-  if (state.mode === 'duo' && state.duoTurn === 1) {
-    state.duoScores[0] = state.score;
-    state.duoPerfects[0] = state.perfects;
-    state.duoTurn = 2;
-    startTitleEl.textContent = "Player 2's Turn";
-    startSubEl.textContent = `Player 1 scored ${state.score}. Pass the device and beat it!`;
-    resetGame(true);
+  state.phase = 'GAMEOVER';
+
+  if (state.mode === 'live' && rooms.code) {
+    rooms.syncProgress(state.score, true).then((updated) => {
+      if (updated) handleRoomUpdate(updated);
+    }).catch(() => {});
+
+    const r = rooms.room;
+    const oppName = rooms.slot === 1 ? r?.p2Name || 'Friend' : r?.p1Name || 'Host';
+    const oppScore = rooms.slot === 1 ? r?.p2Score ?? 0 : r?.p1Score ?? 0;
+    const oppDone = rooms.slot === 1 ? r?.p2Done : r?.p1Done;
+
+    gameoverReason.textContent = `1V1 LIVE · ROOM #${rooms.code}`;
+    finalScoreEl.textContent = String(state.score);
+    finalBestEl.textContent = String(oppScore);
+    finalPerfectsEl.textContent = String(state.perfects);
+    newBestBanner.classList.add('hidden');
+    worldRankBanner.textContent = formatLiveOutcome(state.score, oppName, oppScore, oppDone);
+    worldRankBanner.classList.remove('hidden');
+    submitScoreRow.classList.add('hidden');
+    submitStatus.classList.add('hidden');
+    btnRestart.textContent = 'Rematch';
+    gameoverModal.classList.remove('hidden');
     return;
   }
 
-  state.phase = 'GAMEOVER';
+  btnRestart.innerHTML = 'Play Again <kbd>Space</kbd>';
 
-  if (state.mode === 'duo') {
-    state.duoScores[1] = state.score;
-    state.duoPerfects[1] = state.perfects;
-    const [p1, p2] = state.duoScores;
+  if (state.mode === 'daily') {
+    const dailyNum = getDailyNumber(state.dailyKey);
+    const { isNewDailyBest, dailyBest, streak } = store.recordDailyRun(
+      state.dailyKey,
+      state.score,
+      state.perfects
+    );
     updateHUD();
 
-    gameoverReason.textContent =
-      p1 === p2 ? '2P DUO · TIE GAME!' : p1 > p2 ? '2P DUO · PLAYER 1 WINS!' : '2P DUO · PLAYER 2 WINS!';
-    finalScoreEl.textContent = `${p1} - ${p2}`;
-    finalBestEl.textContent = String(Math.max(p1, p2));
-    finalPerfectsEl.textContent = `${state.duoPerfects[0]}/${state.duoPerfects[1]}`;
-    newBestBanner.classList.add('hidden');
-    worldRankBanner.classList.add('hidden');
+    gameoverReason.textContent = `DAILY #${dailyNum} · ${state.failReason}`;
+    finalScoreEl.textContent = String(state.score);
+    finalBestEl.textContent = String(dailyBest);
+    finalPerfectsEl.textContent = String(state.perfects);
+
+    if (isNewDailyBest && state.score > 0) {
+      newBestBanner.textContent = 'NEW DAILY BEST';
+      newBestBanner.classList.remove('hidden');
+    } else {
+      newBestBanner.classList.add('hidden');
+    }
+
+    worldRankBanner.textContent = `DAILY STREAK · ${streak} DAY${streak === 1 ? '' : 'S'} 🔥`;
+    worldRankBanner.classList.remove('hidden');
     submitScoreRow.classList.add('hidden');
     submitStatus.classList.add('hidden');
     gameoverModal.classList.remove('hidden');
@@ -495,6 +604,7 @@ function triggerGameOver() {
   finalPerfectsEl.textContent = String(state.perfects);
 
   if (isNewBest && state.score > 0) {
+    newBestBanner.textContent = 'NEW PERSONAL BEST';
     newBestBanner.classList.remove('hidden');
   } else {
     newBestBanner.classList.add('hidden');
@@ -771,10 +881,16 @@ function render() {
     ctx.stroke();
   }
 
-  // Runner Scarf
+  // Runner Scarf (distinct P1/P2 colors in 1v1 Live)
   const pts = state.runner.scarfPoints;
   if (pts.length > 1) {
-    ctx.strokeStyle = theme.scarf;
+    const scarfColor =
+      state.mode === 'live' && rooms.code
+        ? rooms.slot === 1
+          ? '#f59e0b'
+          : '#38bdf8'
+        : theme.scarf;
+    ctx.strokeStyle = scarfColor;
     ctx.lineWidth = 4;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -913,11 +1029,18 @@ window.addEventListener('keydown', (e) => {
     }
     return;
   }
+  if (e.target === roomCodeInput) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      btnJoinRoom.click();
+    }
+    return;
+  }
   if (e.repeat) return;
   if (e.code === 'Space' || e.code === 'ArrowUp') {
     e.preventDefault();
     if (state.phase === 'GAMEOVER') {
-      resetGame();
+      btnRestart.click();
     } else {
       beginHold();
     }
@@ -925,30 +1048,79 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('keyup', (e) => {
-  if (e.target === playerNameInput || e.target === joinNameInput) return;
+  if (e.target === playerNameInput || e.target === joinNameInput || e.target === roomCodeInput) return;
   if (e.code === 'Space' || e.code === 'ArrowUp') {
     e.preventDefault();
     endHold();
   }
 });
 
-btnRestart.addEventListener('click', () => resetGame(false));
+btnRestart.addEventListener('click', async () => {
+  if (state.mode === 'live' && rooms.code) {
+    btnRestart.disabled = true;
+    btnRestart.textContent = 'Starting...';
+    try {
+      const updated = await rooms.requestRematch();
+      if (updated) handleRoomUpdate(updated);
+    } catch (_) {
+      // Fallback if network failed
+    } finally {
+      btnRestart.disabled = false;
+      btnRestart.textContent = 'Rematch';
+    }
+    return;
+  }
+  resetGame(false);
+});
 
 function setGameMode(mode) {
   state.mode = mode;
   btnModeSolo.classList.toggle('active', mode === 'solo');
-  btnModeDuo.classList.toggle('active', mode === 'duo');
-  resetGame(false);
+  btnModeDaily.classList.toggle('active', mode === 'daily');
+  btnModeLive.classList.toggle('active', mode === 'live');
+  liveLobby.classList.toggle('hidden', mode !== 'live');
+  liveError.classList.add('hidden');
+  if (mode !== 'live') {
+    rooms.stopPolling();
+  } else if (rooms.code) {
+    rooms.startPolling(handleRoomUpdate);
+  }
+  resetGame();
 }
 
 btnModeSolo.addEventListener('click', () => setGameMode('solo'));
-btnModeDuo.addEventListener('click', () => setGameMode('duo'));
+btnModeDaily.addEventListener('click', () => setGameMode('daily'));
+btnModeLive.addEventListener('click', () => setGameMode('live'));
+
+function formatRunEmojiGrid(history) {
+  if (!history.length) return '';
+  const map = { P: '🟨', C: '🟦', O: '🟩', X: '🟥' };
+  const slice = history.length > 24 ? history.slice(-24) : history;
+  const prefix = history.length > 24 ? `…(${history.length - 24}) ` : '';
+  return prefix + slice.map((step) => map[step] || '🟩').join('');
+}
 
 btnShare.addEventListener('click', async () => {
-  const rankLine = !worldRankBanner.classList.contains('hidden')
-    ? ` | ${worldRankBanner.textContent}`
-    : '';
-  const text = `One-Pixel Bridge (by @ritmir11)\nScore: ${state.score} | Perfects: ${state.perfects}${rankLine}`;
+  const emojiGrid = formatRunEmojiGrid(state.runHistory);
+  let text;
+
+  if (state.mode === 'daily') {
+    const dailyNum = getDailyNumber(state.dailyKey);
+    const streak = store.getDailyStreak(state.dailyKey);
+    const streakText = streak > 0 ? ` | Streak: ${streak}🔥` : '';
+    text = `One-Pixel Bridge · Daily #${dailyNum}\nScore: ${state.score} | Perfects: ${state.perfects}${streakText}${emojiGrid ? `\n${emojiGrid}` : ''}`;
+  } else if (state.mode === 'live' && rooms.room) {
+    const r = rooms.room;
+    const oppName = rooms.slot === 1 ? r.p2Name || 'Friend' : r.p1Name;
+    const oppScore = rooms.slot === 1 ? r.p2Score : r.p1Score;
+    text = `One-Pixel Bridge · 1v1 Live (Room #${r.code})\nYou ${state.score} vs ${oppName} ${oppScore}${emojiGrid ? `\n${emojiGrid}` : ''}`;
+  } else {
+    const rankLine = !worldRankBanner.classList.contains('hidden')
+      ? ` | ${worldRankBanner.textContent}`
+      : '';
+    text = `One-Pixel Bridge\nScore: ${state.score} | Perfects: ${state.perfects}${rankLine}${emojiGrid ? `\n${emojiGrid}` : ''}`;
+  }
+
   try {
     await navigator.clipboard.writeText(text);
     shareToast.classList.remove('hidden');
@@ -1100,6 +1272,101 @@ btnChangeName.addEventListener('click', () => {
   joinNameInput.focus();
 });
 
+// 1v1 Live Room Helpers & Listeners
+function formatLiveOutcome(myScore, oppName, oppScore, oppDone) {
+  if (!oppDone) return `WAITING FOR ${oppName.toUpperCase()} (${oppScore} PTS)...`;
+  if (myScore > oppScore) return `YOU WIN! ${myScore} - ${oppScore} VS ${oppName.toUpperCase()}`;
+  if (myScore < oppScore) return `${oppName.toUpperCase()} WINS ${oppScore} - ${myScore}`;
+  return `TIE GAME · ${myScore} - ${oppScore}`;
+}
+
+function syncLiveLobbyUI() {
+  const inRoom = Boolean(rooms.code && rooms.room);
+  liveSetup.classList.toggle('hidden', inRoom);
+  liveRoomInfo.classList.toggle('hidden', !inRoom);
+  if (!inRoom) return;
+
+  const r = rooms.room;
+  liveRoomBadge.textContent = `ROOM #${r.code} · R${r.round}`;
+  const oppName = rooms.slot === 1 ? r.p2Name : r.p1Name;
+  const oppScore = rooms.slot === 1 ? r.p2Score : r.p1Score;
+  const oppDone = rooms.slot === 1 ? r.p2Done : r.p1Done;
+  liveRoomStatus.textContent = oppName
+    ? `Playing vs ${oppName} (${oppScore}${oppDone ? ' · Done' : ''})`
+    : 'Waiting for friend — share code or Copy Invite';
+}
+
+function handleRoomUpdate(room) {
+  syncLiveLobbyUI();
+  if (state.mode !== 'live') return;
+
+  // Rematch triggered by either player
+  if (room.round > state.liveRound) {
+    resetGame(false);
+    return;
+  }
+
+  updateHUD();
+
+  if (state.phase === 'GAMEOVER') {
+    const oppName = rooms.slot === 1 ? room.p2Name || 'Friend' : room.p1Name || 'Host';
+    const oppScore = rooms.slot === 1 ? room.p2Score : room.p1Score;
+    const oppDone = rooms.slot === 1 ? room.p2Done : room.p1Done;
+    finalBestEl.textContent = String(oppScore);
+    worldRankBanner.textContent = formatLiveOutcome(state.score, oppName, oppScore, oppDone);
+  }
+}
+
+async function enterLiveRoom(action) {
+  liveError.classList.add('hidden');
+  btnCreateRoom.disabled = true;
+  btnJoinRoom.disabled = true;
+  try {
+    const myName = leaderboard.getSavedName() || undefined;
+    if (action === 'create') {
+      await rooms.createRoom(myName);
+    } else {
+      await rooms.joinRoom(roomCodeInput.value, myName);
+    }
+    syncLiveLobbyUI();
+    rooms.startPolling(handleRoomUpdate);
+    resetGame(false);
+  } catch (err) {
+    const msg = err?.message || '';
+    if (msg === 'INVALID_CODE') liveError.textContent = 'Enter a 4-digit room code.';
+    else if (msg === 'ROOM_NOT_FOUND') liveError.textContent = 'Room not found.';
+    else if (msg === 'ROOM_FULL') liveError.textContent = 'That room already has 2 players.';
+    else liveError.textContent = 'Could not connect to room (check Firestore rules).';
+    liveError.classList.remove('hidden');
+  } finally {
+    btnCreateRoom.disabled = false;
+    btnJoinRoom.disabled = false;
+  }
+}
+
+btnCreateRoom.addEventListener('click', () => enterLiveRoom('create'));
+btnJoinRoom.addEventListener('click', () => enterLiveRoom('join'));
+
+btnCopyInvite.addEventListener('click', async () => {
+  if (!rooms.code) return;
+  const inviteUrl = `${location.origin}${location.pathname}?room=${rooms.code}`;
+  try {
+    await navigator.clipboard.writeText(inviteUrl);
+    btnCopyInvite.textContent = 'Copied!';
+    setTimeout(() => {
+      btnCopyInvite.textContent = 'Copy Invite';
+    }, 1800);
+  } catch (_) {
+    // Clipboard fallback unavailable
+  }
+});
+
+btnLeaveRoom.addEventListener('click', () => {
+  rooms.leaveRoom();
+  syncLiveLobbyUI();
+  resetGame(false);
+});
+
 window.addEventListener('resize', resize);
 
 // Boot
@@ -1108,6 +1375,14 @@ syncSoundIcons();
 syncPlayerNameUI();
 resize();
 resetGame();
+
+const urlRoomCode = new URLSearchParams(location.search).get('room');
+if (urlRoomCode && /^\d{4}$/.test(urlRoomCode)) {
+  roomCodeInput.value = urlRoomCode;
+  setGameMode('live');
+  enterLiveRoom('join');
+}
+
 stats.start(({ online, plays }) => {
   const playsLabel = plays > 0 ? ` · ${plays.toLocaleString()} plays` : '';
   statsText.textContent = `${online} online${playsLabel}`;

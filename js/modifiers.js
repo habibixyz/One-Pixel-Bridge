@@ -72,7 +72,7 @@ export class ModifierManager {
    * Activates a random modifier every 5 points for 3 platforms.
    * Returns true if a new modifier just started.
    */
-  onStep(score) {
+  onStep(score, rng = Math.random) {
     if (this.active) {
       this.remaining -= 1;
       if (this.remaining <= 0) {
@@ -83,7 +83,7 @@ export class ModifierManager {
 
     if (score >= 5 && score % 5 === 0) {
       const pool = MODIFIERS.filter((m) => m.id !== this.lastId);
-      this.active = pool[Math.floor(Math.random() * pool.length)];
+      this.active = pool[Math.floor(rng() * pool.length)];
       this.lastId = this.active.id;
       this.remaining = 3;
       return true;

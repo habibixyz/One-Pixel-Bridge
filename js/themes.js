@@ -1,3 +1,5 @@
+import { getPreviousDailyKey } from './daily.js';
+
 /**
  * Curated indie world themes & monetization-ready entitlements store.
  */
@@ -88,12 +90,19 @@ export class EntitlementStore {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
+        const daily = parsed.daily && typeof parsed.daily === 'object' ? parsed.daily : {};
         return {
           bestScore: Number(parsed.bestScore) || 0,
           lifetimePerfects: Number(parsed.lifetimePerfects) || 0,
           unlockedThemes: Array.isArray(parsed.unlockedThemes) ? parsed.unlockedThemes : ['dusk'],
           activeThemeId: parsed.activeThemeId || 'dusk',
           isPro: Boolean(parsed.isPro),
+          daily: {
+            lastDate: typeof daily.lastDate === 'string' ? daily.lastDate : null,
+            bestScore: Number(daily.bestScore) || 0,
+            streak: Number(daily.streak) || 0,
+            lastPlayedDate: typeof daily.lastPlayedDate === 'string' ? daily.lastPlayedDate : null,
+          },
         };
       }
     } catch (_) {
@@ -105,6 +114,12 @@ export class EntitlementStore {
       unlockedThemes: ['dusk'],
       activeThemeId: 'dusk',
       isPro: false,
+      daily: {
+        lastDate: null,
+        bestScore: 0,
+        streak: 0,
+        lastPlayedDate: null,
+      },
     };
   }
 
@@ -134,12 +149,9 @@ export class EntitlementStore {
     return true;
   }
 
-  recordRun(score, perfects) {
-    const isNewBest = score > this.data.bestScore;
-    if (isNewBest) this.data.bestScore = score;
+  _unlockEarnedThemes(perfects) {
     if (perfects > 0) this.data.lifetimePerfects += perfects;
 
-    // Auto-unlock any themes earned via lifetime perfects
     for (const theme of THEMES) {
       if (
         this.data.lifetimePerfects >= theme.unlockPerfects &&
@@ -148,8 +160,48 @@ export class EntitlementStore {
         this.data.unlockedThemes.push(theme.id);
       }
     }
+  }
+
+  recordRun(score, perfects) {
+    const isNewBest = score > this.data.bestScore;
+    if (isNewBest) this.data.bestScore = score;
+    this._unlockEarnedThemes(perfects);
     this.save();
     return isNewBest;
+  }
+
+  getDailyBest(dateKey) {
+    return this.data.daily.lastDate === dateKey ? this.data.daily.bestScore : 0;
+  }
+
+  getDailyStreak(dateKey) {
+    const { lastPlayedDate, streak } = this.data.daily;
+    if (!lastPlayedDate) return 0;
+    if (lastPlayedDate === dateKey || lastPlayedDate === getPreviousDailyKey(dateKey)) {
+      return streak;
+    }
+    return 0;
+  }
+
+  recordDailyRun(dateKey, score, perfects) {
+    const d = this.data.daily;
+    const prevBest = d.lastDate === dateKey ? d.bestScore : 0;
+    const isNewDailyBest = score > prevBest;
+    d.lastDate = dateKey;
+    d.bestScore = Math.max(prevBest, score);
+
+    if (d.lastPlayedDate !== dateKey) {
+      d.streak = d.lastPlayedDate === getPreviousDailyKey(dateKey) ? d.streak + 1 : 1;
+      d.lastPlayedDate = dateKey;
+    }
+
+    this._unlockEarnedThemes(perfects);
+    this.save();
+    return {
+      isNewDailyBest,
+      dailyBest: d.bestScore,
+      streak: d.streak,
+    };
   }
 
   /**
