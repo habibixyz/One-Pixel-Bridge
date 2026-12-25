@@ -57,6 +57,8 @@ export class LeaderboardClient {
 
   /**
    * Claims a unique player name in Firestore.
+   * If renaming from a previously claimed name owned by this browser,
+   * carries over score/perfects and deletes the old leaderboard entry.
    * Throws an Error('NAME_TAKEN') if another player already owns it.
    */
   async claimName(rawName) {
@@ -67,41 +69,82 @@ export class LeaderboardClient {
     const token = this.getPlayerToken();
     const docUrl = `${FIRESTORE_BASE}/scores/${encodeURIComponent(key)}`;
 
+    let targetExists = false;
+    let targetScore = 0;
+    let targetPerfects = 0;
+
     const checkRes = await fetch(docUrl);
     if (checkRes.ok) {
       const existing = this.parseDoc(await checkRes.json());
       if (existing.player_token && existing.player_token !== token) {
         throw new Error('NAME_TAKEN');
       }
-      // Already owned by this browser
-      this.saveNameLocally(existing.player_name || cleanName);
-      return existing.player_name || cleanName;
-    }
-
-    if (checkRes.status !== 404) {
+      targetExists = true;
+      targetScore = existing.score;
+      targetPerfects = existing.perfects;
+    } else if (checkRes.status !== 404) {
       throw new Error(`Firestore check failed (${checkRes.status})`);
     }
 
-    // Create new unique player document
-    const createRes = await fetch(`${FIRESTORE_BASE}/scores?documentId=${encodeURIComponent(key)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        fields: {
-          player_name: { stringValue: cleanName },
-          player_token: { stringValue: token },
-          score: { integerValue: '0' },
-          perfects: { integerValue: '0' },
-          created_at: { timestampValue: new Date().toISOString() },
-        },
-      }),
+    // Check if renaming from an existing saved name owned by this browser
+    const oldName = this.getSavedName();
+    const oldKey = oldName ? this.normalizeKey(oldName) : '';
+    let oldDocUrl = null;
+    let carryScore = 0;
+    let carryPerfects = 0;
+
+    if (oldKey && oldKey !== key) {
+      const candidateUrl = `${FIRESTORE_BASE}/scores/${encodeURIComponent(oldKey)}`;
+      const oldRes = await fetch(candidateUrl);
+      if (oldRes.ok) {
+        const oldDoc = this.parseDoc(await oldRes.json());
+        if (!oldDoc.player_token || oldDoc.player_token === token) {
+          oldDocUrl = candidateUrl;
+          carryScore = oldDoc.score;
+          carryPerfects = oldDoc.perfects;
+        }
+      }
+    }
+
+    const finalScore = Math.max(targetScore, carryScore);
+    const finalPerfects = Math.max(targetPerfects, carryPerfects);
+
+    const payload = JSON.stringify({
+      fields: {
+        player_name: { stringValue: cleanName },
+        player_token: { stringValue: token },
+        score: { integerValue: String(Math.floor(finalScore)) },
+        perfects: { integerValue: String(Math.floor(finalPerfects)) },
+        created_at: { timestampValue: new Date().toISOString() },
+      },
     });
 
-    if (createRes.status === 409) {
-      throw new Error('NAME_TAKEN');
+    if (targetExists) {
+      const patchRes = await fetch(docUrl, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+      });
+      if (!patchRes.ok) {
+        throw new Error(`Firestore rename failed (${patchRes.status})`);
+      }
+    } else {
+      const createRes = await fetch(`${FIRESTORE_BASE}/scores?documentId=${encodeURIComponent(key)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+      });
+      if (createRes.status === 409) {
+        throw new Error('NAME_TAKEN');
+      }
+      if (!createRes.ok) {
+        throw new Error(`Firestore claim failed (${createRes.status})`);
+      }
     }
-    if (!createRes.ok) {
-      throw new Error(`Firestore claim failed (${createRes.status})`);
+
+    // Remove old entry so 1 player = 1 row on the leaderboard
+    if (oldDocUrl) {
+      await fetch(oldDocUrl, { method: 'DELETE' }).catch(() => {});
     }
 
     this.saveNameLocally(cleanName);

@@ -27,7 +27,7 @@
       </div>
 
       <div class="hud-center">
-        <div class="duo-pill hidden" id="duo-pill">P1 TURN · 0 - 0</div>
+        <div class="stage-pill" id="stage-pill">PART 1 · FOOTHILLS (0/50)</div>
         <div class="modifier-badge hidden" id="modifier-badge">
           <span class="modifier-dot"></span>
           <span id="modifier-name">CROSSWIND</span>
@@ -76,32 +76,11 @@
     <!-- Title / Ready Prompt -->
     <div class="overlay-prompt" id="start-prompt">
       <h1 class="game-title">One-Pixel Bridge</h1>
-      <p class="game-subtitle">Hold anywhere or press <kbd>Space</kbd> to grow. Release to drop.</p>
-      <div class="mode-switch" id="mode-switch" role="group" aria-label="Game mode">
-        <button type="button" class="mode-btn active" id="btn-mode-solo">Solo</button>
-        <button type="button" class="mode-btn" id="btn-mode-daily">Daily</button>
-        <button type="button" class="mode-btn" id="btn-mode-live">1v1</button>
-      </div>
-      <div class="live-lobby hidden" id="live-lobby">
-        <div class="live-setup" id="live-setup">
-          <button type="button" class="btn-submit" id="btn-create-room">Create Room</button>
-          <span class="live-or">or</span>
-          <input type="text" id="room-code-input" class="name-input room-code-input" size="4" maxlength="4" inputmode="numeric" placeholder="Code" aria-label="4-digit room code" />
-          <button type="button" class="btn-submit" id="btn-join-room">Join</button>
-        </div>
-        <div class="live-room-info hidden" id="live-room-info">
-          <div class="live-room-top">
-            <span class="live-room-badge" id="live-room-badge">ROOM #0000</span>
-            <button type="button" class="link-btn" id="btn-copy-invite">Copy Invite</button>
-            <button type="button" class="link-btn" id="btn-leave-room">Leave</button>
-          </div>
-          <p class="live-room-status" id="live-room-status">Waiting for friend...</p>
-        </div>
-        <p class="join-error hidden" id="live-error"></p>
-      </div>
+      <p class="game-subtitle">Hold anywhere or press <kbd>Space</kbd> to grow. Cross 50 bridges to reach The Summit.</p>
+      <div class="summit-badge hidden" id="summit-badge">SUMMIT CONQUERED · ENDLESS MASTERY</div>
       <div class="join-bar" id="join-bar">
         <input type="text" id="join-name-input" class="name-input" maxlength="18" placeholder="Choose a unique name" aria-label="Choose a unique player name" />
-        <button class="btn-submit" id="btn-join-save">Claim</button>
+        <button type="button" class="btn-submit" id="btn-join-save">Claim</button>
       </div>
       <p class="join-error hidden" id="join-error"></p>
       <p class="player-tag hidden" id="player-tag">Playing as <strong id="player-tag-name"></strong> · <button type="button" class="link-btn" id="btn-change-name">change</button></p>
@@ -115,6 +94,7 @@
     <div class="modal-backdrop hidden" id="gameover-modal">
       <div class="modal-card">
         <div class="modal-eyebrow" id="gameover-reason">MISSED THE LEDGE</div>
+        <div class="gameover-stage" id="gameover-stage">PART 1 · FOOTHILLS · BRIDGE 0</div>
         <div class="modal-score-row">
           <div class="stat-box">
             <span class="stat-label">SCORE</span>
@@ -183,8 +163,8 @@
       <div class="modal-card themes-card">
         <div class="themes-header">
           <div>
-            <h2 class="themes-title">World Themes</h2>
-            <p class="themes-sub">Unlock with Perfects or Pro Pass</p>
+            <h2 class="themes-title">Themes &amp; Characters</h2>
+            <p class="themes-sub">Unlock with Perfects &amp; evolve as you level up</p>
           </div>
           <button class="icon-btn" id="btn-close-themes" aria-label="Close themes">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -196,6 +176,9 @@
         <div class="themes-stats">
           <span>Lifetime Perfects: <strong id="lifetime-perfects">0</strong></span>
         </div>
+        <div class="modal-section-label">CHARACTERS (LEVEL UP IN-RUN)</div>
+        <div class="themes-grid" id="characters-grid"></div>
+        <div class="modal-section-label">WORLD THEMES</div>
         <div class="themes-grid" id="themes-grid"></div>
       </div>
     </div>

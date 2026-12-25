@@ -19,11 +19,38 @@ export class StatsClient {
   start(onUpdate) {
     this.onUpdate = onUpdate;
     this.heartbeatAndRefresh();
+    this._lastHeartbeat = Date.now();
+
     setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - this._lastHeartbeat >= 30000) {
+        this._lastHeartbeat = now;
+        this.heartbeatAndRefresh();
+      } else {
+        this.refreshCounts();
+      }
+    }, 10000);
+
+    document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
+        this._lastHeartbeat = Date.now();
         this.heartbeatAndRefresh();
       }
-    }, 45000);
+    });
+  }
+
+  async refreshCounts() {
+    await Promise.allSettled([
+      this.fetchOnlineCount(),
+      this.fetchTotalPlays(),
+    ]);
+    if (this.onUpdate) {
+      this.onUpdate({
+        online: this.onlineCount,
+        plays: this.totalPlays,
+      });
+    }
   }
 
   async heartbeatAndRefresh() {
@@ -57,6 +84,7 @@ export class StatsClient {
     const cutoff = new Date(Date.now() - 90 * 1000).toISOString();
     const res = await fetch(`${FIRESTORE_BASE}:runQuery`, {
       method: 'POST',
+      cache: 'no-store',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         structuredQuery: {
@@ -79,7 +107,7 @@ export class StatsClient {
   }
 
   async fetchTotalPlays() {
-    const res = await fetch(`${FIRESTORE_BASE}/stats/global`);
+    const res = await fetch(`${FIRESTORE_BASE}/stats/global`, { cache: 'no-store' });
     if (!res.ok) return;
     const doc = await res.json();
     this.totalPlays = Number(doc.fields?.plays?.integerValue ?? 0);
@@ -111,6 +139,7 @@ export class StatsClient {
       });
       if (res.ok) {
         this.totalPlays += 1;
+        await this.fetchTotalPlays();
         if (this.onUpdate) {
           this.onUpdate({
             online: this.onlineCount,

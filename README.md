@@ -10,13 +10,13 @@ Created by **[@ritmir11](https://x.com/ritmir11)**.
 
 - **1-Button Controls:** Hold **Mouse / Touch / `Space` / `↑`** to grow the bridge; release to drop.
 - **One-Pixel Perfect Combos:** Land on the center marker for bonus points, hit-stop, particle bursts, and rising pentatonic Web Audio chimes.
-- **Chaos Modifiers:** Every 5 points triggers a random 3-platform modifier:
+- **Solo Campaign & Endless Mastery:** Climb through 5 named Parts (*Foothills* → *Windward Ridge* → *Mist Gorge* → *Iron Spire* → *Summit Approach*) to reach **The Summit** at 50 bridges, then continue into **Endless Mastery** (`Mastery I`, `II`, …) for the global leaderboard.
+- **Chaos Modifiers (Part 2+):** Every 5 points once you reach Part 2 triggers a random 3-platform modifier:
   - `CROSSWIND` — Wind shifts bridge length on drop
   - `2X SPEED GROW` — Bridge extends nearly twice as fast
   - `RAZOR LEDGE` — Narrower target platforms
   - `GHOST BRIDGE` — Bridge fades invisible as it grows
   - `UPSIDE DOWN` — World flips vertically
-- **Solo & 2P Duo Mode:** Play solo for the worldwide leaderboard or switch to **2P Duo** for local pass-and-play battles on phones, tablets, or desktops.
 - **World Themes:** Unlock *Dusk Peak*, *Sumi-e Paper*, *Arctic Solstice*, and *Gilded Night* with lifetime Perfects.
 - **Worldwide Leaderboard & Live Stats:** Powered by Firebase Firestore REST API with unique player name claiming (`1 player = 1 name`) and a live online/plays counter.
 
@@ -30,7 +30,8 @@ one-pixel-bridge/
 ├── style.css           # Theme-adaptive HUD & mobile/tablet responsive styles
 ├── favicon.svg         # Custom 16x16 pixel-art diorama favicon
 └── js/
-    ├── game.js         # Core 60 FPS loop, physics, renderer, and Duo mode
+    ├── game.js         # Core 60 FPS loop, physics, renderer, and progression
+    ├── stages.js       # 5-Part Summit Campaign (50 bridges) & Endless Mastery
     ├── audio.js        # Procedural Web Audio synthesizer
     ├── themes.js       # World themes and unlock/entitlement store
     ├── modifiers.js    # Chaos modifier manager

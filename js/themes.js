@@ -1,5 +1,3 @@
-import { getPreviousDailyKey } from './daily.js';
-
 /**
  * Curated indie world themes & monetization-ready entitlements store.
  */
@@ -76,6 +74,111 @@ export const THEMES = [
     scarf: '#f5c26b',
     accent: '#f5c26b',
   },
+  {
+    id: 'sakura',
+    name: 'Sakura Dream',
+    unlockPerfects: 0,
+    priceLabel: 'Free · Anime',
+    isLight: true,
+    skyTop: '#ff9ebb',
+    skyBottom: '#ffe5ec',
+    sunColor: 'rgba(255, 255, 255, 0.92)',
+    mountainFar: '#e089a9',
+    mountainNear: '#b55d83',
+    platform: '#2a162b',
+    platformHighlight: 'rgba(255, 220, 235, 0.35)',
+    bridge: '#fff5f8',
+    runner: '#231124',
+    scarf: '#ff3b7f',
+    accent: '#ff3b7f',
+  },
+  {
+    id: 'candy',
+    name: 'Candy Pop',
+    unlockPerfects: 3,
+    priceLabel: '3 Perfects · Kids',
+    isLight: true,
+    skyTop: '#60c5ff',
+    skyBottom: '#fbcfe8',
+    sunColor: 'rgba(254, 240, 138, 0.95)',
+    mountainFar: '#c084fc',
+    mountainNear: '#9333ea',
+    platform: '#1e1b4b',
+    platformHighlight: 'rgba(103, 232, 249, 0.4)',
+    bridge: '#fef08a',
+    runner: '#1e1b4b',
+    scarf: '#f43f5e',
+    accent: '#f59e0b',
+  },
+  {
+    id: 'shonen',
+    name: 'Cyber Shonen',
+    unlockPerfects: 10,
+    priceLabel: '10 Perfects · Anime',
+    isLight: false,
+    skyTop: '#140c36',
+    skyBottom: '#db2777',
+    sunColor: 'rgba(56, 189, 248, 0.9)',
+    mountainFar: '#3b1566',
+    mountainNear: '#220b42',
+    platform: '#090617',
+    platformHighlight: 'rgba(34, 211, 238, 0.45)',
+    bridge: '#22d3ee',
+    runner: '#0b071a',
+    scarf: '#facc15',
+    accent: '#22d3ee',
+  },
+  {
+    id: 'chibi',
+    name: 'Starlight Chibi',
+    unlockPerfects: 20,
+    priceLabel: '20 Perfects · Anime',
+    isLight: false,
+    skyTop: '#240b36',
+    skyBottom: '#6366f1',
+    sunColor: 'rgba(253, 224, 71, 0.92)',
+    mountainFar: '#4338ca',
+    mountainNear: '#312e81',
+    platform: '#130c29',
+    platformHighlight: 'rgba(244, 114, 182, 0.4)',
+    bridge: '#fde047',
+    runner: '#110a24',
+    scarf: '#f472b6',
+    accent: '#fde047',
+  },
+];
+
+export const CHARACTERS = [
+  {
+    id: 'traveler',
+    name: 'Traveler',
+    unlockPerfects: 0,
+    priceLabel: 'Free · Evolves',
+  },
+  {
+    id: 'neko',
+    name: 'Neko Kid',
+    unlockPerfects: 0,
+    priceLabel: 'Free · Cute',
+  },
+  {
+    id: 'ninja',
+    name: 'Anime Shinobi',
+    unlockPerfects: 5,
+    priceLabel: '5 Perfects',
+  },
+  {
+    id: 'astro',
+    name: 'Star Explorer',
+    unlockPerfects: 12,
+    priceLabel: '12 Perfects',
+  },
+  {
+    id: 'hero',
+    name: 'Summit Hero',
+    unlockPerfects: 25,
+    priceLabel: '25 Perfects / Summit',
+  },
 ];
 
 const STORAGE_KEY = 'opb_save_v1';
@@ -90,19 +193,15 @@ export class EntitlementStore {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        const daily = parsed.daily && typeof parsed.daily === 'object' ? parsed.daily : {};
         return {
           bestScore: Number(parsed.bestScore) || 0,
+          bestBridges: Number(parsed.bestBridges) || 0,
+          summitReached: Boolean(parsed.summitReached),
           lifetimePerfects: Number(parsed.lifetimePerfects) || 0,
-          unlockedThemes: Array.isArray(parsed.unlockedThemes) ? parsed.unlockedThemes : ['dusk'],
+          unlockedThemes: Array.isArray(parsed.unlockedThemes) ? parsed.unlockedThemes : ['dusk', 'sakura'],
           activeThemeId: parsed.activeThemeId || 'dusk',
+          activeCharacterId: parsed.activeCharacterId || 'traveler',
           isPro: Boolean(parsed.isPro),
-          daily: {
-            lastDate: typeof daily.lastDate === 'string' ? daily.lastDate : null,
-            bestScore: Number(daily.bestScore) || 0,
-            streak: Number(daily.streak) || 0,
-            lastPlayedDate: typeof daily.lastPlayedDate === 'string' ? daily.lastPlayedDate : null,
-          },
         };
       }
     } catch (_) {
@@ -110,16 +209,13 @@ export class EntitlementStore {
     }
     return {
       bestScore: 0,
+      bestBridges: 0,
+      summitReached: false,
       lifetimePerfects: 0,
-      unlockedThemes: ['dusk'],
+      unlockedThemes: ['dusk', 'sakura'],
       activeThemeId: 'dusk',
+      activeCharacterId: 'traveler',
       isPro: false,
-      daily: {
-        lastDate: null,
-        bestScore: 0,
-        streak: 0,
-        lastPlayedDate: null,
-      },
     };
   }
 
@@ -149,6 +245,24 @@ export class EntitlementStore {
     return true;
   }
 
+  getActiveCharacter() {
+    return CHARACTERS.find((c) => c.id === this.data.activeCharacterId) || CHARACTERS[0];
+  }
+
+  isCharacterUnlocked(char) {
+    if (this.data.isPro) return true;
+    if (char.id === 'hero' && this.data.summitReached) return true;
+    return this.data.lifetimePerfects >= char.unlockPerfects;
+  }
+
+  selectCharacter(charId) {
+    const char = CHARACTERS.find((c) => c.id === charId);
+    if (!char || !this.isCharacterUnlocked(char)) return false;
+    this.data.activeCharacterId = char.id;
+    this.save();
+    return true;
+  }
+
   _unlockEarnedThemes(perfects) {
     if (perfects > 0) this.data.lifetimePerfects += perfects;
 
@@ -162,46 +276,14 @@ export class EntitlementStore {
     }
   }
 
-  recordRun(score, perfects) {
+  recordRun(score, perfects, bridges = 0) {
     const isNewBest = score > this.data.bestScore;
     if (isNewBest) this.data.bestScore = score;
+    if (bridges > this.data.bestBridges) this.data.bestBridges = bridges;
+    if (bridges >= 50) this.data.summitReached = true;
     this._unlockEarnedThemes(perfects);
     this.save();
     return isNewBest;
-  }
-
-  getDailyBest(dateKey) {
-    return this.data.daily.lastDate === dateKey ? this.data.daily.bestScore : 0;
-  }
-
-  getDailyStreak(dateKey) {
-    const { lastPlayedDate, streak } = this.data.daily;
-    if (!lastPlayedDate) return 0;
-    if (lastPlayedDate === dateKey || lastPlayedDate === getPreviousDailyKey(dateKey)) {
-      return streak;
-    }
-    return 0;
-  }
-
-  recordDailyRun(dateKey, score, perfects) {
-    const d = this.data.daily;
-    const prevBest = d.lastDate === dateKey ? d.bestScore : 0;
-    const isNewDailyBest = score > prevBest;
-    d.lastDate = dateKey;
-    d.bestScore = Math.max(prevBest, score);
-
-    if (d.lastPlayedDate !== dateKey) {
-      d.streak = d.lastPlayedDate === getPreviousDailyKey(dateKey) ? d.streak + 1 : 1;
-      d.lastPlayedDate = dateKey;
-    }
-
-    this._unlockEarnedThemes(perfects);
-    this.save();
-    return {
-      isNewDailyBest,
-      dailyBest: d.bestScore,
-      streak: d.streak,
-    };
   }
 
   /**

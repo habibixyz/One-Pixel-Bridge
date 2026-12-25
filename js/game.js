@@ -1,10 +1,10 @@
 import { sound } from './audio.js';
-import { THEMES, store } from './themes.js';
+import { THEMES, CHARACTERS, store } from './themes.js';
 import { ModifierManager } from './modifiers.js';
 import { leaderboard } from './leaderboard.js';
 import { stats } from './stats.js';
-import { getDailyKey, getDailyNumber, hashSeed, createSeededRng } from './daily.js';
-import { rooms } from './rooms.js';
+import { getStageInfo, SUMMIT_BRIDGES } from './stages.js';
+import { evaluateLanding, formatRunEmojiGrid, PERFECT_HALF_WIDTH } from './engine.js';
 
 const canvas = document.getElementById('game-canvas');
 const ctx = canvas.getContext('2d');
@@ -37,6 +37,7 @@ const btnThemes = document.getElementById('btn-themes');
 const themesModal = document.getElementById('themes-modal');
 const btnCloseThemes = document.getElementById('btn-close-themes');
 const themesGrid = document.getElementById('themes-grid');
+const charactersGrid = document.getElementById('characters-grid');
 const lifetimePerfectsEl = document.getElementById('lifetime-perfects');
 
 const btnLeaderboard = document.getElementById('btn-leaderboard');
@@ -58,31 +59,15 @@ const playerTag = document.getElementById('player-tag');
 const playerTagName = document.getElementById('player-tag-name');
 const btnChangeName = document.getElementById('btn-change-name');
 
-const btnModeSolo = document.getElementById('btn-mode-solo');
-const btnModeDaily = document.getElementById('btn-mode-daily');
-const btnModeLive = document.getElementById('btn-mode-live');
-const tapHint = document.getElementById('tap-hint');
-const liveLobby = document.getElementById('live-lobby');
-const liveSetup = document.getElementById('live-setup');
-const btnCreateRoom = document.getElementById('btn-create-room');
-const roomCodeInput = document.getElementById('room-code-input');
-const btnJoinRoom = document.getElementById('btn-join-room');
-const liveRoomInfo = document.getElementById('live-room-info');
-const liveRoomBadge = document.getElementById('live-room-badge');
-const btnCopyInvite = document.getElementById('btn-copy-invite');
-const btnLeaveRoom = document.getElementById('btn-leave-room');
-const liveRoomStatus = document.getElementById('live-room-status');
-const liveError = document.getElementById('live-error');
-const duoPill = document.getElementById('duo-pill');
-const startTitleEl = startPrompt.querySelector('.game-title');
-const startSubEl = startPrompt.querySelector('.game-subtitle');
+const stagePill = document.getElementById('stage-pill');
+const summitBadge = document.getElementById('summit-badge');
+const gameoverStageEl = document.getElementById('gameover-stage');
 const statsText = document.getElementById('stats-text');
 
 // Constants
 const BRIDGE_GROW_SPEED = 360; // px per second
 const WALK_SPEED = 290;
 const SHIFT_SPEED = 520;
-const PERFECT_HALF_WIDTH = 6;
 const PLATFORM_HEIGHT = 240;
 
 const modifiers = new ModifierManager();
@@ -96,6 +81,7 @@ const state = {
   groundY: 0,
 
   score: 0,
+  bridges: 0,
   perfects: 0,
   combo: 0,
   failReason: 'MISSED THE LEDGE',
@@ -132,16 +118,17 @@ const state = {
   },
 
   particles: [],
+  shockwaves: [],
+  popups: [],
   ambientMotes: [],
+  clouds: [],
   windLines: [],
+  flashAlpha: 0,
   flipProgress: 0,
   lastTime: 0,
   isHolding: false,
 
-  mode: 'solo', // 'solo' | 'daily' | 'live'
   rng: Math.random,
-  dailyKey: getDailyKey(),
-  liveRound: 0,
   runHistory: [],
 };
 
@@ -189,6 +176,27 @@ function resize() {
   if (state.ambientMotes.length === 0) {
     initAmbientMotes();
   }
+  if (state.clouds.length === 0) {
+    initClouds();
+  }
+  if (state.platforms.length > 0) {
+    fillUpcomingPlatforms();
+  }
+}
+
+function initClouds() {
+  state.clouds = [];
+  const count = state.width < 520 ? 3 : 5;
+  for (let i = 0; i < count; i++) {
+    state.clouds.push({
+      x: (state.width / count) * i + Math.random() * 120,
+      y: state.height * (0.12 + Math.random() * 0.24),
+      w: 90 + Math.random() * 110,
+      h: 18 + Math.random() * 14,
+      vx: -6 - Math.random() * 8,
+      alpha: 0.05 + Math.random() * 0.06,
+    });
+  }
 }
 
 function initAmbientMotes() {
@@ -205,17 +213,31 @@ function initAmbientMotes() {
   }
 }
 
+function vibrate(pattern) {
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    try {
+      navigator.vibrate(pattern);
+    } catch (_) {
+      // Ignore haptic errors on unsupported browsers
+    }
+  }
+}
+
 function spawnNextPlatform() {
   const prev = state.platforms[state.platforms.length - 1];
+  const stage = getStageInfo(state.bridges);
   const minGap = state.width < 520 ? 36 : Math.max(48, Math.min(80, state.width * 0.08));
-  const maxGap = Math.min(240, state.width * (state.width < 520 ? 0.52 : 0.40));
-  const gap = minGap + state.rng() * (maxGap - minGap);
+  const maxGap = Math.min(240, state.width * (state.width < 520 ? 0.52 : 0.40)) * stage.gapScale;
+  const gap = minGap + state.rng() * Math.max(24, maxGap - minGap);
 
   const activeMod = modifiers.active;
-  const widthScale = activeMod ? activeMod.targetWidthScale : 1.0;
+  const modWidthScale = activeMod ? activeMod.targetWidthScale : 1.0;
   const baseMinW = 44;
   const baseMaxW = 108;
-  const w = Math.max(26, (baseMinW + state.rng() * (baseMaxW - baseMinW)) * widthScale);
+  const w = Math.max(
+    24,
+    (baseMinW + state.rng() * (baseMaxW - baseMinW)) * stage.widthScale * modWidthScale
+  );
 
   state.platforms.push({
     x: prev.x + prev.w + gap,
@@ -223,42 +245,24 @@ function spawnNextPlatform() {
   });
 }
 
+function fillUpcomingPlatforms() {
+  const maxAhead = state.width < 520 ? 2 : 3;
+  while (state.platforms.length - 1 - state.currentIndex < maxAhead) {
+    spawnNextPlatform();
+  }
+}
+
 function resetGame() {
   sound.stopStretch();
   modifiers.reset();
+  state.rng = Math.random;
 
-  if (state.mode === 'daily') {
-    state.dailyKey = getDailyKey();
-    state.rng = createSeededRng(hashSeed(`opb-daily-${state.dailyKey}`));
-  } else if (state.mode === 'live' && rooms.room) {
-    state.liveRound = rooms.room.round;
-    state.rng = createSeededRng(rooms.room.seed);
-  } else {
-    state.rng = Math.random;
-  }
-
-  if (state.mode === 'daily') {
-    const dailyNum = getDailyNumber(state.dailyKey);
-    const dailyBest = store.getDailyBest(state.dailyKey);
-    const streak = store.getDailyStreak(state.dailyKey);
-    startTitleEl.textContent = `Daily #${dailyNum}`;
-    const streakPart = streak > 0 ? ` · Streak: ${streak}🔥` : '';
-    startSubEl.textContent = `Same bridges for everyone today · Best: ${dailyBest}${streakPart}`;
-  } else if (state.mode === 'live') {
-    startTitleEl.textContent = rooms.room ? `1v1 · Round ${rooms.room.round}` : '1v1 Live';
-    startSubEl.textContent = rooms.room
-      ? 'Both players race at the same time on the same bridges. Hold to begin!'
-      : 'Both players race at the same time on the same bridges. Highest score wins!';
-  } else {
-    startTitleEl.textContent = 'One-Pixel Bridge';
-    startSubEl.innerHTML = 'Hold anywhere or press <kbd>Space</kbd> to grow. Release to drop.';
-  }
-
-  tapHint.classList.toggle('hidden', state.mode === 'live' && !rooms.code);
+  summitBadge.classList.toggle('hidden', !store.data.summitReached);
   syncPlayerNameUI();
 
   state.phase = 'IDLE';
   state.score = 0;
+  state.bridges = 0;
   state.perfects = 0;
   state.combo = 0;
   state.runHistory = [];
@@ -266,19 +270,22 @@ function resetGame() {
   state.hitStop = 0;
   state.shakeTime = 0;
   state.flipProgress = 0;
+  state.flashAlpha = 0;
   state.particles = [];
+  state.shockwaves = [];
+  state.popups = [];
   state.windLines = [];
+  sound.setMusicIntensity(0, 1);
+  sound.unduckMusic();
 
   const anchorLeft = getAnchorLeft();
   const firstW = state.width < 520 ? 74 : 86;
 
   state.platforms = [{ x: anchorLeft, w: firstW }];
-  spawnNextPlatform();
-  spawnNextPlatform();
-
   state.currentIndex = 0;
   state.cameraX = 0;
   state.targetCameraX = 0;
+  fillUpcomingPlatforms();
 
   const first = state.platforms[0];
   state.runner.x = first.x + first.w - 16;
@@ -304,9 +311,7 @@ function resetGame() {
 
 function updateHUD() {
   scoreDisplay.textContent = String(state.score);
-  const shownBest =
-    state.mode === 'daily' ? store.getDailyBest(state.dailyKey) : store.data.bestScore;
-  bestDisplay.textContent = String(shownBest);
+  bestDisplay.textContent = String(store.data.bestScore);
 
   if (state.combo >= 2) {
     comboPill.classList.remove('hidden');
@@ -322,33 +327,26 @@ function updateHUD() {
     modifierBadge.classList.add('hidden');
   }
 
-  if (state.mode === 'daily') {
-    const dailyNum = getDailyNumber(state.dailyKey);
-    const streak = store.getDailyStreak(state.dailyKey);
-    duoPill.textContent = streak > 0 ? `DAILY #${dailyNum} · 🔥${streak}` : `DAILY #${dailyNum}`;
-    duoPill.classList.remove('hidden');
-  } else if (state.mode === 'live' && rooms.room) {
-    const r = rooms.room;
-    const oppName = rooms.slot === 1 ? r.p2Name || 'Friend' : r.p1Name;
-    const oppScore = rooms.slot === 1 ? r.p2Score : r.p1Score;
-    const oppDone = rooms.slot === 1 ? r.p2Done : r.p1Done;
-    const oppTag = r.p2Name ? `${oppName} ${oppScore}${oppDone ? ' ✓' : ''}` : 'Waiting...';
-    duoPill.textContent = `ROOM #${r.code} · YOU ${state.score} vs ${oppTag}`;
-    duoPill.classList.remove('hidden');
-  } else {
-    duoPill.classList.add('hidden');
-  }
+  const stage = getStageInfo(state.bridges);
+  stagePill.textContent = stage.label;
 }
 
+let calloutTimer = null;
+
 function showCallout(text) {
+  if (calloutTimer) {
+    clearTimeout(calloutTimer);
+    calloutTimer = null;
+  }
   perfectCallout.textContent = text;
-  perfectCallout.classList.remove('hidden');
+  perfectCallout.classList.add('hidden');
   // Restart CSS animation cleanly
   void perfectCallout.offsetWidth;
   perfectCallout.classList.remove('hidden');
-  setTimeout(() => {
+  calloutTimer = setTimeout(() => {
     perfectCallout.classList.add('hidden');
-  }, 760);
+    calloutTimer = null;
+  }, 1460);
 }
 
 function spawnBurst(x, y, color, count = 14) {
@@ -369,11 +367,6 @@ function spawnBurst(x, y, color, count = 14) {
 }
 
 function syncPlayerNameUI() {
-  if (state.mode === 'live') {
-    joinBar.classList.add('hidden');
-    playerTag.classList.add('hidden');
-    return;
-  }
   const saved = leaderboard.getSavedName();
   if (saved) {
     joinBar.classList.add('hidden');
@@ -388,10 +381,9 @@ function syncPlayerNameUI() {
 function beginHold() {
   if (!themesModal.classList.contains('hidden')) return;
   if (!leaderboardModal.classList.contains('hidden')) return;
-  if (document.activeElement === joinNameInput || document.activeElement === roomCodeInput) return;
+  if (document.activeElement === joinNameInput) return;
   if (state.phase === 'GAMEOVER') return;
   if (state.phase !== 'IDLE') return;
-  if (state.mode === 'live' && !rooms.code) return;
 
   state.isHolding = true;
   state.phase = 'GROWING';
@@ -400,6 +392,9 @@ function beginHold() {
   if (state.score === 0 && state.currentIndex === 0) {
     stats.recordPlay();
   }
+
+  sound.startMusic();
+  sound.unduckMusic();
 
   const curr = state.platforms[state.currentIndex];
   state.bridge.x = curr.x + curr.w;
@@ -444,32 +439,15 @@ function endHold() {
 function evaluateBridgeDrop() {
   sound.playDrop();
   const next = state.platforms[state.currentIndex + 1];
-  const tipX = state.bridge.x + state.bridge.length;
+  const result = evaluateLanding(state.bridge.x, state.bridge.length, next);
 
-  const landed = tipX >= next.x && tipX <= next.x + next.w;
-  const targetCenter = next.x + next.w / 2;
-  const isPerfect = landed && Math.abs(tipX - targetCenter) <= PERFECT_HALF_WIDTH;
-  const edgeDist = landed ? Math.min(tipX - next.x, next.x + next.w - tipX) : Infinity;
-  const isClutch = landed && !isPerfect && edgeDist <= 3;
-
-  state.runner.willSurvive = landed;
-  state.runner.wasPerfect = isPerfect;
-  state.runner.wasClutch = isClutch;
-  state.runner.clutchPx = isClutch ? Math.max(1, Math.round(edgeDist)) : 0;
-
-  if (landed) {
-    state.runner.targetX = next.x + next.w - 16;
-  } else {
-    state.runner.targetX = tipX + 6;
-    const missPx = Math.max(
-      1,
-      Math.round(tipX < next.x ? next.x - tipX : tipX - (next.x + next.w))
-    );
-    if (missPx <= 8) {
-      state.failReason = tipX < next.x ? `SO CLOSE · ${missPx}PX SHORT` : `SO CLOSE · ${missPx}PX OVER`;
-    } else {
-      state.failReason = tipX < next.x ? 'TOO SHORT' : 'OVERSHOT THE LEDGE';
-    }
+  state.runner.willSurvive = result.landed;
+  state.runner.wasPerfect = result.isPerfect;
+  state.runner.wasClutch = result.isClutch;
+  state.runner.clutchPx = result.clutchPx;
+  state.runner.targetX = result.targetX;
+  if (!result.landed) {
+    state.failReason = result.failReason;
   }
 
   state.phase = 'WALKING';
@@ -485,8 +463,15 @@ function finishCrossing() {
     state.shakeTime = 0.22;
     state.shakeIntensity = 6;
     sound.playFail();
+    vibrate([25, 35, 25]);
     return;
   }
+
+  const prevStage = getStageInfo(state.bridges);
+  state.bridges += 1;
+  const nextStage = getStageInfo(state.bridges);
+  const next = state.platforms[state.currentIndex + 1];
+  const landX = next.x + next.w / 2;
 
   if (state.runner.wasPerfect) {
     state.runHistory.push('P');
@@ -498,10 +483,12 @@ function finishCrossing() {
     state.shakeTime = 0.16;
     state.shakeIntensity = 4;
     sound.playPerfect(state.combo);
+    vibrate(18);
     showCallout(`+${bonus} ONE-PIXEL PERFECT`);
 
-    const next = state.platforms[state.currentIndex + 1];
-    spawnBurst(next.x + next.w / 2, state.groundY, theme.accent, 18);
+    spawnBurst(landX, state.groundY, theme.accent, state.combo >= 3 ? 24 : 18);
+    state.shockwaves.push({ x: landX, y: state.groundY, r: 4, maxR: 56 + state.combo * 8, life: 0.42, maxLife: 0.42, color: theme.accent });
+    state.popups.push({ x: landX, y: state.groundY - 22, text: `+${bonus} PERFECT`, color: theme.accent, life: 1.35, maxLife: 1.35, big: true });
   } else if (state.runner.wasClutch) {
     state.runHistory.push('C');
     state.combo = 0;
@@ -509,96 +496,64 @@ function finishCrossing() {
     state.shakeTime = 0.1;
     state.shakeIntensity = 2.5;
     sound.playLand();
+    vibrate(10);
     showCallout(`+2 CLUTCH · ${state.runner.clutchPx}PX SAVE`);
+    state.shockwaves.push({ x: landX, y: state.groundY, r: 4, maxR: 40, life: 0.34, maxLife: 0.34, color: theme.scarf });
+    state.popups.push({ x: landX, y: state.groundY - 22, text: '+2 CLUTCH', color: theme.scarf, life: 1.25, maxLife: 1.25, big: true });
   } else {
     state.runHistory.push('O');
     state.combo = 0;
     state.score += 1;
     sound.playLand();
+    state.popups.push({ x: landX, y: state.groundY - 18, text: '+1', color: theme.bridge, life: 0.95, maxLife: 0.95, big: false });
   }
 
-  const startedMod = modifiers.onStep(state.score, state.rng);
-  if (startedMod) {
+  if (state.bridges === SUMMIT_BRIDGES) {
+    sound.playPerfect(5);
+    vibrate([20, 40, 30]);
+    state.flashAlpha = 0.42;
+    showCallout('THE SUMMIT! ENDLESS MASTERY UNLOCKED');
+    spawnBurst(landX, state.groundY - 24, theme.accent, 32);
+    state.shockwaves.push({ x: landX, y: state.groundY, r: 6, maxR: 120, life: 0.65, maxLife: 0.65, color: theme.accent });
+  } else if (nextStage.part !== prevStage.part || nextStage.masteryTier > prevStage.masteryTier) {
     sound.playModifier();
+    state.flashAlpha = 0.2;
+    state.shockwaves.push({ x: landX, y: state.groundY, r: 6, maxR: 85, life: 0.5, maxLife: 0.5, color: theme.accent });
+    showCallout(`LEVEL UP · ${nextStage.isMastery ? nextStage.name.toUpperCase() : `PART ${nextStage.part}: ${nextStage.name.toUpperCase()}`}`);
   }
 
-  if (state.mode === 'live' && rooms.code) {
-    rooms.syncProgress(state.score, false).catch(() => {});
+  sound.setMusicIntensity(state.combo, nextStage.part);
+
+  if (nextStage.modifiersUnlocked) {
+    const startedMod = modifiers.onStep(state.score, state.rng);
+    if (startedMod) {
+      sound.playModifier();
+    }
   }
 
   updateHUD();
 
   // Advance camera to align next platform to anchor
   state.currentIndex += 1;
-  spawnNextPlatform();
   const newCurr = state.platforms[state.currentIndex];
   const anchorLeft = getAnchorLeft();
   state.targetCameraX = newCurr.x - anchorLeft;
+  fillUpcomingPlatforms();
   state.phase = 'SHIFTING';
 }
 
 function triggerGameOver() {
   state.phase = 'GAMEOVER';
-
-  if (state.mode === 'live' && rooms.code) {
-    rooms.syncProgress(state.score, true).then((updated) => {
-      if (updated) handleRoomUpdate(updated);
-    }).catch(() => {});
-
-    const r = rooms.room;
-    const oppName = rooms.slot === 1 ? r?.p2Name || 'Friend' : r?.p1Name || 'Host';
-    const oppScore = rooms.slot === 1 ? r?.p2Score ?? 0 : r?.p1Score ?? 0;
-    const oppDone = rooms.slot === 1 ? r?.p2Done : r?.p1Done;
-
-    gameoverReason.textContent = `1V1 LIVE · ROOM #${rooms.code}`;
-    finalScoreEl.textContent = String(state.score);
-    finalBestEl.textContent = String(oppScore);
-    finalPerfectsEl.textContent = String(state.perfects);
-    newBestBanner.classList.add('hidden');
-    worldRankBanner.textContent = formatLiveOutcome(state.score, oppName, oppScore, oppDone);
-    worldRankBanner.classList.remove('hidden');
-    submitScoreRow.classList.add('hidden');
-    submitStatus.classList.add('hidden');
-    btnRestart.textContent = 'Rematch';
-    gameoverModal.classList.remove('hidden');
-    return;
-  }
+  sound.duckMusic();
 
   btnRestart.innerHTML = 'Play Again <kbd>Space</kbd>';
 
-  if (state.mode === 'daily') {
-    const dailyNum = getDailyNumber(state.dailyKey);
-    const { isNewDailyBest, dailyBest, streak } = store.recordDailyRun(
-      state.dailyKey,
-      state.score,
-      state.perfects
-    );
-    updateHUD();
-
-    gameoverReason.textContent = `DAILY #${dailyNum} · ${state.failReason}`;
-    finalScoreEl.textContent = String(state.score);
-    finalBestEl.textContent = String(dailyBest);
-    finalPerfectsEl.textContent = String(state.perfects);
-
-    if (isNewDailyBest && state.score > 0) {
-      newBestBanner.textContent = 'NEW DAILY BEST';
-      newBestBanner.classList.remove('hidden');
-    } else {
-      newBestBanner.classList.add('hidden');
-    }
-
-    worldRankBanner.textContent = `DAILY STREAK · ${streak} DAY${streak === 1 ? '' : 'S'} 🔥`;
-    worldRankBanner.classList.remove('hidden');
-    submitScoreRow.classList.add('hidden');
-    submitStatus.classList.add('hidden');
-    gameoverModal.classList.remove('hidden');
-    return;
-  }
-
-  const isNewBest = store.recordRun(state.score, state.perfects);
+  const isNewBest = store.recordRun(state.score, state.perfects, state.bridges);
   updateHUD();
 
+  const stage = getStageInfo(state.bridges);
   gameoverReason.textContent = state.failReason;
+  gameoverStageEl.textContent = `${stage.isMastery ? `SUMMIT · ${stage.name.toUpperCase()}` : `PART ${stage.part} · ${stage.name.toUpperCase()}`} · BRIDGE ${state.bridges}`;
   finalScoreEl.textContent = String(state.score);
   finalBestEl.textContent = String(store.data.bestScore);
   finalPerfectsEl.textContent = String(state.perfects);
@@ -641,7 +596,7 @@ function triggerGameOver() {
         worldRankBanner.textContent = `WORLD RANK #${rank} · TOP ${topPct}%`;
         worldRankBanner.classList.remove('hidden');
       })
-      .catch(() => {});
+      .catch(() => { });
   } else {
     submitScoreRow.classList.add('hidden');
   }
@@ -660,6 +615,13 @@ function update(dt) {
     if (m.y > state.height * 0.9) m.y = 0;
   }
 
+  for (const c of state.clouds) {
+    c.x += c.vx * dt;
+    if (c.x + c.w < -40) {
+      c.x = state.width + 40;
+    }
+  }
+
   // Particles
   for (let i = state.particles.length - 1; i >= 0; i--) {
     const p = state.particles[i];
@@ -670,12 +632,40 @@ function update(dt) {
     if (p.life <= 0) state.particles.splice(i, 1);
   }
 
+  for (const c of state.clouds) {
+    c.x += c.vx * dt;
+    if (c.x + c.w < -40) {
+      c.x = state.width + 40;
+    }
+  }
+
   // Wind lines
   for (let i = state.windLines.length - 1; i >= 0; i--) {
     const w = state.windLines[i];
     w.x += w.vx * dt;
     w.life -= dt;
     if (w.life <= 0) state.windLines.splice(i, 1);
+  }
+
+  // Shockwaves
+  for (let i = state.shockwaves.length - 1; i >= 0; i--) {
+    const s = state.shockwaves[i];
+    s.life -= dt;
+    const progress = 1 - Math.max(0, s.life / s.maxLife);
+    s.r = s.maxR * progress;
+    if (s.life <= 0) state.shockwaves.splice(i, 1);
+  }
+
+  // Floating popups
+  for (let i = state.popups.length - 1; i >= 0; i--) {
+    const p = state.popups[i];
+    p.y -= 36 * dt;
+    p.life -= dt;
+    if (p.life <= 0) state.popups.splice(i, 1);
+  }
+
+  if (state.flashAlpha > 0) {
+    state.flashAlpha = Math.max(0, state.flashAlpha - dt * 1.8);
   }
 
   // Smooth gravity flip interpolation
@@ -692,8 +682,9 @@ function update(dt) {
   }
 
   if (state.phase === 'GROWING') {
-    const mult = modifiers.active ? modifiers.active.lengthMultiplier : 1.0;
-    state.bridge.length += BRIDGE_GROW_SPEED * mult * dt;
+    const stage = getStageInfo(state.bridges);
+    const modMult = modifiers.active ? modifiers.active.lengthMultiplier : 1.0;
+    state.bridge.length += BRIDGE_GROW_SPEED * stage.growScale * modMult * dt;
     sound.updateStretch(state.bridge.length);
 
     // Cap bridge length so it can't grow infinitely off-screen
@@ -806,14 +797,55 @@ function render() {
   ctx.fillStyle = skyGrad;
   ctx.fillRect(0, 0, state.width, state.height);
 
-  // Sun / Moon disc
+  // Subtle stage atmosphere tint as player climbs Parts 2–5 / Mastery
+  const stage = getStageInfo(state.bridges);
+  if (stage.atmosphereOverlay) {
+    ctx.fillStyle = stage.atmosphereOverlay;
+    ctx.fillRect(0, 0, state.width, state.height);
+  }
+
+  // Sun / Moon disc + radial halo
   const sunX = state.width * 0.74;
   const sunY = state.height * 0.28;
   const sunR = Math.min(state.width, state.height) * 0.085;
+  const haloR = sunR * (2.2 + Math.min(1.4, state.combo * 0.22));
+  const haloGrad = ctx.createRadialGradient(sunX, sunY, sunR * 0.4, sunX, sunY, haloR);
+  haloGrad.addColorStop(0, theme.sunColor);
+  haloGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.save();
+  ctx.globalAlpha = 0.28 + Math.min(0.25, state.combo * 0.05);
+  ctx.fillStyle = haloGrad;
+  ctx.beginPath();
+  ctx.arc(sunX, sunY, haloR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
   ctx.fillStyle = theme.sunColor;
   ctx.beginPath();
   ctx.arc(sunX, sunY, sunR, 0, Math.PI * 2);
   ctx.fill();
+
+  // Soft Drifting Clouds (using universal ellipse for full mobile compatibility)
+  for (const c of state.clouds) {
+    ctx.save();
+    ctx.fillStyle = theme.isLight ? `rgba(255, 255, 255, ${c.alpha * 3.5})` : `rgba(255, 255, 255, ${c.alpha})`;
+    ctx.beginPath();
+    ctx.ellipse(c.x + c.w * 0.5, c.y + c.h * 0.5, c.w * 0.5, c.h * 0.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(c.x + c.w * 0.45, c.y + c.h * 0.15, c.w * 0.3, c.h * 0.45, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Subtle Horizon Aura Ribbon behind mountains
+  const auraGrad = ctx.createLinearGradient(0, state.groundY - 120, 0, state.groundY + 20);
+  auraGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+  auraGrad.addColorStop(0.6, theme.accent);
+  auraGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.save();
+  ctx.globalAlpha = 0.05 + Math.min(0.08, state.combo * 0.015);
+  ctx.fillStyle = auraGrad;
+  ctx.fillRect(0, state.groundY - 120, state.width, 140);
+  ctx.restore();
 
   // Parallax Mountains
   drawMountainLayer(theme.mountainFar, 0.08, state.groundY - 40, 48, 0.0042);
@@ -841,9 +873,19 @@ function render() {
     ctx.fillStyle = theme.platformHighlight;
     ctx.fillRect(p.x, state.groundY, p.w, 2);
 
-    // Draw "One-Pixel Perfect" center marker on the upcoming target platform
+    // Draw "One-Pixel Perfect" center marker + subtle light beacon on the upcoming target platform
     if (i === state.currentIndex + 1) {
       const cx = p.x + p.w / 2;
+      const pulse = 0.25 + 0.15 * Math.sin(performance.now() * 0.005);
+      const beamGrad = ctx.createLinearGradient(cx, state.groundY - 48, cx, state.groundY);
+      beamGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+      beamGrad.addColorStop(1, theme.accent);
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      ctx.fillStyle = beamGrad;
+      ctx.fillRect(cx - PERFECT_HALF_WIDTH, state.groundY - 48, PERFECT_HALF_WIDTH * 2, 48);
+      ctx.restore();
+
       ctx.fillStyle = theme.accent;
       ctx.fillRect(cx - PERFECT_HALF_WIDTH, state.groundY, PERFECT_HALF_WIDTH * 2, 4);
     }
@@ -866,6 +908,10 @@ function render() {
     ctx.globalAlpha = alpha;
     ctx.translate(state.bridge.x, state.groundY);
     ctx.rotate(state.bridge.angle);
+    if (state.phase === 'GROWING' && alpha > 0.3) {
+      ctx.shadowColor = theme.accent;
+      ctx.shadowBlur = 10;
+    }
     ctx.fillStyle = theme.bridge;
     ctx.fillRect(0, -2, state.bridge.length, 4);
     ctx.restore();
@@ -881,16 +927,15 @@ function render() {
     ctx.stroke();
   }
 
-  // Runner Scarf (distinct P1/P2 colors in 1v1 Live)
+  // Runner Scarf (glows in Fever Mode at combo >= 3)
   const pts = state.runner.scarfPoints;
   if (pts.length > 1) {
-    const scarfColor =
-      state.mode === 'live' && rooms.code
-        ? rooms.slot === 1
-          ? '#f59e0b'
-          : '#38bdf8'
-        : theme.scarf;
-    ctx.strokeStyle = scarfColor;
+    ctx.save();
+    if (state.combo >= 3) {
+      ctx.shadowColor = theme.accent;
+      ctx.shadowBlur = 12;
+    }
+    ctx.strokeStyle = theme.scarf;
     ctx.lineWidth = 4;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -900,12 +945,22 @@ function render() {
       ctx.lineTo(pts[i].x, pts[i].y);
     }
     ctx.stroke();
+    ctx.restore();
   }
 
-  // Runner Silhouette
+  // Runner Character + In-Run Level-Up Evolutions
   const rx = state.runner.x;
   const ry = state.runner.y;
   const bob = state.phase === 'WALKING' ? Math.abs(Math.sin(state.runner.walkPhase)) * 2.5 : 0;
+  const charId = store.getActiveCharacter().id;
+  const part = stage.part;
+
+  ctx.save();
+  // Part 5 / Mastery / Summit Hero radiant aura
+  if (part >= 5 || charId === 'hero') {
+    ctx.shadowColor = theme.accent;
+    ctx.shadowBlur = part >= 5 ? 14 : 8;
+  }
 
   ctx.fillStyle = theme.runner;
   // Torso / cloak
@@ -917,10 +972,66 @@ function render() {
   ctx.closePath();
   ctx.fill();
 
+  // Part 4+ Shoulder armor / knight pauldrons
+  if (part >= 4) {
+    ctx.fillStyle = theme.accent;
+    ctx.fillRect(rx - 6, ry - 24 - bob, 13, 3);
+  }
+
   // Head
+  ctx.fillStyle = theme.runner;
+  const headY = ry - 29 - bob;
   ctx.beginPath();
-  ctx.arc(rx + 1, ry - 29 - bob, 5.5, 0, Math.PI * 2);
+  ctx.arc(rx + 1, headY, charId === 'astro' ? 6.8 : 5.5, 0, Math.PI * 2);
   ctx.fill();
+
+  // Character-specific details
+  if (charId === 'neko') {
+    // Cute cat ears + bouncy tail
+    ctx.fillStyle = theme.runner;
+    ctx.beginPath();
+    ctx.moveTo(rx - 4, headY - 3);
+    ctx.lineTo(rx - 3, headY - 10);
+    ctx.lineTo(rx + 1, headY - 5);
+    ctx.moveTo(rx + 1, headY - 5);
+    ctx.lineTo(rx + 5, headY - 10);
+    ctx.lineTo(rx + 6, headY - 3);
+    ctx.fill();
+
+    ctx.strokeStyle = theme.scarf;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(rx - 6, ry - 9 - bob);
+    ctx.quadraticCurveTo(rx - 14, ry - 14 - bob + Math.sin(performance.now() * 0.01) * 3, rx - 11, ry - 20 - bob);
+    ctx.stroke();
+  } else if (charId === 'astro') {
+    // Glowing space visor
+    ctx.fillStyle = theme.accent;
+    ctx.fillRect(rx + 1, headY - 2, 6, 3.5);
+  } else if (charId === 'ninja' || part >= 2) {
+    // Anime headband (unlocks automatically in Part 2+ for any character!)
+    ctx.fillStyle = theme.scarf;
+    ctx.fillRect(rx - 4.5, headY - 3, 11, 2.2);
+  }
+
+  // Part 3+ Glowing anime eye (or ninja eye)
+  if (part >= 3 || charId === 'ninja') {
+    ctx.fillStyle = theme.accent;
+    ctx.fillRect(rx + 3.5, headY - 1, 2.5, 2);
+  }
+
+  // Part 5+ / Summit Hero Golden Crown / Halo
+  if (part >= 5 || charId === 'hero') {
+    ctx.fillStyle = theme.accent;
+    ctx.beginPath();
+    ctx.moveTo(rx - 3, headY - 6);
+    ctx.lineTo(rx - 2, headY - 11);
+    ctx.lineTo(rx + 1, headY - 7.5);
+    ctx.lineTo(rx + 4, headY - 11);
+    ctx.lineTo(rx + 5, headY - 6);
+    ctx.closePath();
+    ctx.fill();
+  }
 
   // Legs
   const legSwing = state.phase === 'WALKING' ? Math.sin(state.runner.walkPhase) * 4.5 : 0;
@@ -933,6 +1044,7 @@ function render() {
   ctx.moveTo(rx + 2, ry - 5 - bob);
   ctx.lineTo(rx + 2 - legSwing, ry);
   ctx.stroke();
+  ctx.restore();
 
   // Particles
   for (const p of state.particles) {
@@ -944,7 +1056,54 @@ function render() {
   }
   ctx.globalAlpha = 1;
 
+  // Shockwave Rings
+  for (const s of state.shockwaves) {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, (s.life / s.maxLife) * 0.75);
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, Math.PI, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Floating Score Popups
+  for (const p of state.popups) {
+    const t = Math.max(0, p.life / p.maxLife);
+    const alpha = t > 0.55 ? 1 : t / 0.55;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = p.big ? '700 15px "JetBrains Mono", monospace' : '700 13px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(10, 12, 20, 0.72)';
+    ctx.strokeText(p.text, p.x, p.y);
+    ctx.fillStyle = p.color;
+    ctx.fillText(p.text, p.x, p.y);
+    ctx.restore();
+  }
+
   ctx.restore(); // end world space
+
+  // Subtle Chasm Mist at the bottom
+  const mistTop = state.groundY + 70;
+  if (state.height > mistTop) {
+    const mistGrad = ctx.createLinearGradient(0, mistTop, 0, state.height);
+    mistGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    mistGrad.addColorStop(1, theme.isLight ? 'rgba(255, 255, 255, 0.22)' : 'rgba(6, 8, 14, 0.45)');
+    ctx.fillStyle = mistGrad;
+    ctx.fillRect(0, mistTop, state.width, state.height - mistTop);
+  }
+
+  // Level-up / Summit screen flash
+  if (state.flashAlpha > 0) {
+    ctx.fillStyle = theme.accent;
+    ctx.globalAlpha = state.flashAlpha;
+    ctx.fillRect(0, 0, state.width, state.height);
+    ctx.globalAlpha = 1;
+  }
+
   ctx.restore(); // end dpr/flip
 }
 
@@ -958,9 +1117,83 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 
-// Themes Modal Rendering
+function getCharacterIconSVG(id) {
+  const svgs = {
+    traveler: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M12 31L15 17H21L24 31H12Z" fill="#e2e8f0"/>
+      <circle cx="18" cy="11.5" r="4.5" fill="#e2e8f0"/>
+      <path d="M15 16.5C11.5 17.5 9 19 7 18" stroke="#f26a4f" stroke-width="2.8" stroke-linecap="round"/>
+    </svg>`,
+    neko: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M12 31L15 17H21L24 31H12Z" fill="#f8fafc"/>
+      <circle cx="18" cy="12.5" r="4.5" fill="#f8fafc"/>
+      <path d="M13.5 10L14 5L17.5 8.5L18.5 8.5L22 5L22.5 10Z" fill="#f8fafc"/>
+      <path d="M13 25C9.5 23.5 8 20.5 9.5 17.5" stroke="#ff5c8a" stroke-width="2.4" stroke-linecap="round"/>
+      <circle cx="19.5" cy="12" r="1" fill="#ff5c8a"/>
+    </svg>`,
+    ninja: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M12 31L15 17H21L24 31H12Z" fill="#cbd5e1"/>
+      <circle cx="18" cy="11.5" r="4.5" fill="#cbd5e1"/>
+      <rect x="13" y="9" width="10" height="2.4" rx="1" fill="#f43f5e"/>
+      <path d="M13 10.2L7 12.5M13 10.8L8 15" stroke="#f43f5e" stroke-width="2" stroke-linecap="round"/>
+      <rect x="19" y="11.5" width="2.8" height="1.8" rx="0.5" fill="#22d3ee"/>
+    </svg>`,
+    astro: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M12 31L15 18H21L24 31H12Z" fill="#e2e8f0"/>
+      <circle cx="18" cy="11.5" r="6" fill="#e2e8f0"/>
+      <rect x="16.5" y="9.5" width="6.5" height="3.8" rx="1.6" fill="#38bdf8"/>
+      <path d="M14 19.5H22" stroke="#f59e0b" stroke-width="2.2" stroke-linecap="round"/>
+    </svg>`,
+    hero: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M12 31L15 17H21L24 31H12Z" fill="#f8fafc"/>
+      <rect x="13.5" y="17" width="9" height="2.4" rx="1" fill="#f5c26b"/>
+      <circle cx="18" cy="12" r="4.5" fill="#f8fafc"/>
+      <path d="M13.5 7.5L14.5 3.5L18 6L21.5 3.5L22.5 7.5Z" fill="#f5c26b"/>
+      <path d="M15 17.5C11 18.5 8 21 6.5 24" stroke="#f5c26b" stroke-width="2.8" stroke-linecap="round"/>
+    </svg>`,
+  };
+  return svgs[id] || svgs.traveler;
+}
+
+// Themes & Characters Modal Rendering
 function renderThemesModal() {
   lifetimePerfectsEl.textContent = String(store.data.lifetimePerfects);
+
+  charactersGrid.innerHTML = '';
+  CHARACTERS.forEach((char) => {
+    const unlocked = store.isCharacterUnlocked(char);
+    const active = store.data.activeCharacterId === char.id;
+
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = `theme-item${active ? ' active' : ''}`;
+
+    const badge = document.createElement('div');
+    badge.className = 'char-badge';
+    badge.innerHTML = getCharacterIconSVG(char.id);
+
+    const name = document.createElement('div');
+    name.className = 'theme-name';
+    name.textContent = char.name;
+
+    const meta = document.createElement('div');
+    meta.className = 'theme-meta';
+    meta.textContent = active ? 'ACTIVE' : unlocked ? 'UNLOCKED' : `LOCKED · ${char.priceLabel}`;
+
+    item.appendChild(badge);
+    item.appendChild(name);
+    item.appendChild(meta);
+
+    item.addEventListener('click', () => {
+      if (unlocked) {
+        store.selectCharacter(char.id);
+        renderThemesModal();
+      }
+    });
+
+    charactersGrid.appendChild(item);
+  });
+
   themesGrid.innerHTML = '';
 
   THEMES.forEach((theme) => {
@@ -1006,15 +1239,38 @@ function renderThemesModal() {
 }
 
 // Event Listeners
-canvas.addEventListener('pointerdown', (e) => {
-  e.preventDefault();
-  beginHold();
-});
+function isInteractiveTarget(target) {
+  const el = target instanceof Element ? target : target?.parentElement;
+  return Boolean(el && el.closest('button, a, input, textarea, select, .modal-backdrop'));
+}
 
+function handlePressStart(e) {
+  if (isInteractiveTarget(e.target)) return;
+  if (document.activeElement === joinNameInput) {
+    joinNameInput.blur();
+  }
+  if (e.cancelable) e.preventDefault();
+  beginHold();
+}
+
+window.addEventListener('pointerdown', handlePressStart, { passive: false });
 window.addEventListener('pointerup', () => endHold());
 window.addEventListener('pointercancel', () => endHold());
+window.addEventListener('touchstart', handlePressStart, { passive: false });
+window.addEventListener('touchend', () => endHold());
+window.addEventListener('touchcancel', () => endHold());
 
 window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (!leaderboardModal.classList.contains('hidden')) {
+      leaderboardModal.classList.add('hidden');
+      return;
+    }
+    if (!themesModal.classList.contains('hidden')) {
+      themesModal.classList.add('hidden');
+      return;
+    }
+  }
   if (e.target === playerNameInput) {
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -1026,13 +1282,6 @@ window.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
       btnJoinSave.click();
-    }
-    return;
-  }
-  if (e.target === roomCodeInput) {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      btnJoinRoom.click();
     }
     return;
   }
@@ -1048,77 +1297,39 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('keyup', (e) => {
-  if (e.target === playerNameInput || e.target === joinNameInput || e.target === roomCodeInput) return;
+  if (e.target === playerNameInput || e.target === joinNameInput) return;
   if (e.code === 'Space' || e.code === 'ArrowUp') {
     e.preventDefault();
     endHold();
   }
 });
 
-btnRestart.addEventListener('click', async () => {
-  if (state.mode === 'live' && rooms.code) {
-    btnRestart.disabled = true;
-    btnRestart.textContent = 'Starting...';
-    try {
-      const updated = await rooms.requestRematch();
-      if (updated) handleRoomUpdate(updated);
-    } catch (_) {
-      // Fallback if network failed
-    } finally {
-      btnRestart.disabled = false;
-      btnRestart.textContent = 'Rematch';
-    }
-    return;
-  }
-  resetGame(false);
+btnRestart.addEventListener('click', () => {
+  resetGame();
 });
 
-function setGameMode(mode) {
-  state.mode = mode;
-  btnModeSolo.classList.toggle('active', mode === 'solo');
-  btnModeDaily.classList.toggle('active', mode === 'daily');
-  btnModeLive.classList.toggle('active', mode === 'live');
-  liveLobby.classList.toggle('hidden', mode !== 'live');
-  liveError.classList.add('hidden');
-  if (mode !== 'live') {
-    rooms.stopPolling();
-  } else if (rooms.code) {
-    rooms.startPolling(handleRoomUpdate);
+gameoverModal.addEventListener('click', (e) => {
+  if (e.target === gameoverModal) {
+    resetGame();
   }
-  resetGame();
-}
-
-btnModeSolo.addEventListener('click', () => setGameMode('solo'));
-btnModeDaily.addEventListener('click', () => setGameMode('daily'));
-btnModeLive.addEventListener('click', () => setGameMode('live'));
-
-function formatRunEmojiGrid(history) {
-  if (!history.length) return '';
-  const map = { P: '🟨', C: '🟦', O: '🟩', X: '🟥' };
-  const slice = history.length > 24 ? history.slice(-24) : history;
-  const prefix = history.length > 24 ? `…(${history.length - 24}) ` : '';
-  return prefix + slice.map((step) => map[step] || '🟩').join('');
-}
+});
 
 btnShare.addEventListener('click', async () => {
   const emojiGrid = formatRunEmojiGrid(state.runHistory);
-  let text;
+  const stage = getStageInfo(state.bridges);
+  const stageTag = stage.isMastery ? `Summit ${stage.name}` : `Part ${stage.part}: ${stage.name}`;
+  const rankLine = !worldRankBanner.classList.contains('hidden')
+    ? ` | ${worldRankBanner.textContent}`
+    : '';
+  const text = `One-Pixel Bridge · ${stageTag}\nScore: ${state.score} | Bridges: ${state.bridges} | Perfects: ${state.perfects}${rankLine}${emojiGrid ? `\n${emojiGrid}` : ''}`;
 
-  if (state.mode === 'daily') {
-    const dailyNum = getDailyNumber(state.dailyKey);
-    const streak = store.getDailyStreak(state.dailyKey);
-    const streakText = streak > 0 ? ` | Streak: ${streak}🔥` : '';
-    text = `One-Pixel Bridge · Daily #${dailyNum}\nScore: ${state.score} | Perfects: ${state.perfects}${streakText}${emojiGrid ? `\n${emojiGrid}` : ''}`;
-  } else if (state.mode === 'live' && rooms.room) {
-    const r = rooms.room;
-    const oppName = rooms.slot === 1 ? r.p2Name || 'Friend' : r.p1Name;
-    const oppScore = rooms.slot === 1 ? r.p2Score : r.p1Score;
-    text = `One-Pixel Bridge · 1v1 Live (Room #${r.code})\nYou ${state.score} vs ${oppName} ${oppScore}${emojiGrid ? `\n${emojiGrid}` : ''}`;
-  } else {
-    const rankLine = !worldRankBanner.classList.contains('hidden')
-      ? ` | ${worldRankBanner.textContent}`
-      : '';
-    text = `One-Pixel Bridge\nScore: ${state.score} | Perfects: ${state.perfects}${rankLine}${emojiGrid ? `\n${emojiGrid}` : ''}`;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: 'One-Pixel Bridge', text });
+      return;
+    } catch (_) {
+      // User cancelled or share failed; fall back to clipboard
+    }
   }
 
   try {
@@ -1245,19 +1456,25 @@ themesModal.addEventListener('click', (e) => {
 
 btnJoinSave.addEventListener('click', async () => {
   const val = joinNameInput.value.trim();
-  if (!val) return;
+  if (!val) {
+    joinError.textContent = 'Enter a username first.';
+    joinError.classList.remove('hidden');
+    joinNameInput.focus();
+    return;
+  }
   joinError.classList.add('hidden');
   btnJoinSave.disabled = true;
   btnJoinSave.textContent = '...';
 
   try {
     await leaderboard.claimName(val);
+    joinNameInput.blur();
     syncPlayerNameUI();
   } catch (err) {
     joinError.textContent =
       err?.message === 'NAME_TAKEN'
         ? 'That name is already taken — choose another.'
-        : 'Could not claim name (check Firestore rules).';
+        : `Could not claim name: ${err?.message || 'network error'}`;
     joinError.classList.remove('hidden');
   } finally {
     btnJoinSave.disabled = false;
@@ -1272,101 +1489,6 @@ btnChangeName.addEventListener('click', () => {
   joinNameInput.focus();
 });
 
-// 1v1 Live Room Helpers & Listeners
-function formatLiveOutcome(myScore, oppName, oppScore, oppDone) {
-  if (!oppDone) return `WAITING FOR ${oppName.toUpperCase()} (${oppScore} PTS)...`;
-  if (myScore > oppScore) return `YOU WIN! ${myScore} - ${oppScore} VS ${oppName.toUpperCase()}`;
-  if (myScore < oppScore) return `${oppName.toUpperCase()} WINS ${oppScore} - ${myScore}`;
-  return `TIE GAME · ${myScore} - ${oppScore}`;
-}
-
-function syncLiveLobbyUI() {
-  const inRoom = Boolean(rooms.code && rooms.room);
-  liveSetup.classList.toggle('hidden', inRoom);
-  liveRoomInfo.classList.toggle('hidden', !inRoom);
-  if (!inRoom) return;
-
-  const r = rooms.room;
-  liveRoomBadge.textContent = `ROOM #${r.code} · R${r.round}`;
-  const oppName = rooms.slot === 1 ? r.p2Name : r.p1Name;
-  const oppScore = rooms.slot === 1 ? r.p2Score : r.p1Score;
-  const oppDone = rooms.slot === 1 ? r.p2Done : r.p1Done;
-  liveRoomStatus.textContent = oppName
-    ? `Playing vs ${oppName} (${oppScore}${oppDone ? ' · Done' : ''})`
-    : 'Waiting for friend — share code or Copy Invite';
-}
-
-function handleRoomUpdate(room) {
-  syncLiveLobbyUI();
-  if (state.mode !== 'live') return;
-
-  // Rematch triggered by either player
-  if (room.round > state.liveRound) {
-    resetGame(false);
-    return;
-  }
-
-  updateHUD();
-
-  if (state.phase === 'GAMEOVER') {
-    const oppName = rooms.slot === 1 ? room.p2Name || 'Friend' : room.p1Name || 'Host';
-    const oppScore = rooms.slot === 1 ? room.p2Score : room.p1Score;
-    const oppDone = rooms.slot === 1 ? room.p2Done : room.p1Done;
-    finalBestEl.textContent = String(oppScore);
-    worldRankBanner.textContent = formatLiveOutcome(state.score, oppName, oppScore, oppDone);
-  }
-}
-
-async function enterLiveRoom(action) {
-  liveError.classList.add('hidden');
-  btnCreateRoom.disabled = true;
-  btnJoinRoom.disabled = true;
-  try {
-    const myName = leaderboard.getSavedName() || undefined;
-    if (action === 'create') {
-      await rooms.createRoom(myName);
-    } else {
-      await rooms.joinRoom(roomCodeInput.value, myName);
-    }
-    syncLiveLobbyUI();
-    rooms.startPolling(handleRoomUpdate);
-    resetGame(false);
-  } catch (err) {
-    const msg = err?.message || '';
-    if (msg === 'INVALID_CODE') liveError.textContent = 'Enter a 4-digit room code.';
-    else if (msg === 'ROOM_NOT_FOUND') liveError.textContent = 'Room not found.';
-    else if (msg === 'ROOM_FULL') liveError.textContent = 'That room already has 2 players.';
-    else liveError.textContent = 'Could not connect to room (check Firestore rules).';
-    liveError.classList.remove('hidden');
-  } finally {
-    btnCreateRoom.disabled = false;
-    btnJoinRoom.disabled = false;
-  }
-}
-
-btnCreateRoom.addEventListener('click', () => enterLiveRoom('create'));
-btnJoinRoom.addEventListener('click', () => enterLiveRoom('join'));
-
-btnCopyInvite.addEventListener('click', async () => {
-  if (!rooms.code) return;
-  const inviteUrl = `${location.origin}${location.pathname}?room=${rooms.code}`;
-  try {
-    await navigator.clipboard.writeText(inviteUrl);
-    btnCopyInvite.textContent = 'Copied!';
-    setTimeout(() => {
-      btnCopyInvite.textContent = 'Copy Invite';
-    }, 1800);
-  } catch (_) {
-    // Clipboard fallback unavailable
-  }
-});
-
-btnLeaveRoom.addEventListener('click', () => {
-  rooms.leaveRoom();
-  syncLiveLobbyUI();
-  resetGame(false);
-});
-
 window.addEventListener('resize', resize);
 
 // Boot
@@ -1375,13 +1497,6 @@ syncSoundIcons();
 syncPlayerNameUI();
 resize();
 resetGame();
-
-const urlRoomCode = new URLSearchParams(location.search).get('room');
-if (urlRoomCode && /^\d{4}$/.test(urlRoomCode)) {
-  roomCodeInput.value = urlRoomCode;
-  setGameMode('live');
-  enterLiveRoom('join');
-}
 
 stats.start(({ online, plays }) => {
   const playsLabel = plays > 0 ? ` · ${plays.toLocaleString()} plays` : '';
