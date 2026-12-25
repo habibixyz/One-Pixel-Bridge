@@ -116,6 +116,7 @@ const state = {
     wasClutch: false,
     clutchPx: 0,
     scarfPoints: [],
+    eyeTrail: [],
   },
 
   particles: [],
@@ -297,6 +298,7 @@ function resetGame() {
     x: state.runner.x - i * 4,
     y: state.runner.y - 20,
   }));
+  state.runner.eyeTrail = [];
 
   state.bridge.x = first.x + first.w;
   state.bridge.length = 0;
@@ -312,7 +314,7 @@ function resetGame() {
 
 function updateHUD() {
   scoreDisplay.textContent = String(state.score);
-  bestDisplay.textContent = String(store.data.bestScore);
+  bestDisplay.textContent = String(Math.max(store.data.bestScore, state.score));
 
   if (state.combo >= 2) {
     comboPill.classList.remove('hidden');
@@ -763,6 +765,25 @@ function update(dt) {
       curr.y += (targetY - curr.y) * Math.min(1, dt * 18);
     }
   }
+
+  // Update shining eye trail when moving
+  const isMoving = state.phase === 'WALKING' || state.phase === 'FALLING';
+  if (isMoving) {
+    const walkBob = state.phase === 'WALKING' ? Math.abs(Math.sin(state.runner.walkPhase)) * 2.5 : 0;
+    state.runner.eyeTrail.push({
+      x: state.runner.x + 4,
+      y: state.runner.y - 29.5 - walkBob,
+      life: 0.26,
+      maxLife: 0.26,
+    });
+    if (state.runner.eyeTrail.length > 16) {
+      state.runner.eyeTrail.shift();
+    }
+  }
+  for (const t of state.runner.eyeTrail) {
+    t.life -= dt;
+  }
+  state.runner.eyeTrail = state.runner.eyeTrail.filter((t) => t.life > 0);
 }
 
 // Render Helpers
@@ -889,21 +910,38 @@ function render() {
     ctx.fillStyle = theme.platformHighlight;
     ctx.fillRect(p.x, state.groundY, p.w, 2);
 
-    // Draw "One-Pixel Perfect" center marker + subtle light beacon on the upcoming target platform
+    // Draw "One-Pixel Perfect" center marker + pulsing beacon on the upcoming target platform
     if (i === state.currentIndex + 1) {
       const cx = p.x + p.w / 2;
-      const pulse = 0.25 + 0.15 * Math.sin(performance.now() * 0.005);
-      const beamGrad = ctx.createLinearGradient(cx, state.groundY - 48, cx, state.groundY);
+      const pulseWave = 0.5 + 0.5 * Math.sin(performance.now() * 0.006);
+      const beamAlpha = 0.28 + 0.28 * pulseWave;
+      const beamGrad = ctx.createLinearGradient(cx, state.groundY - 54, cx, state.groundY);
       beamGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
       beamGrad.addColorStop(1, theme.accent);
       ctx.save();
-      ctx.globalAlpha = pulse;
+      ctx.globalAlpha = beamAlpha;
       ctx.fillStyle = beamGrad;
-      ctx.fillRect(cx - PERFECT_HALF_WIDTH, state.groundY - 48, PERFECT_HALF_WIDTH * 2, 48);
-      ctx.restore();
+      ctx.fillRect(cx - PERFECT_HALF_WIDTH, state.groundY - 54, PERFECT_HALF_WIDTH * 2, 54);
 
+      // Subtle pulsing diamond pip above the perfect zone for quick peripheral visibility
+      const pipY = state.groundY - 12 - pulseWave * 3;
+      const pipR = 3 + pulseWave * 1.2;
+      ctx.globalAlpha = 0.65 + 0.35 * pulseWave;
+      ctx.fillStyle = theme.accent;
+      ctx.beginPath();
+      ctx.moveTo(cx, pipY - pipR);
+      ctx.lineTo(cx + pipR, pipY);
+      ctx.lineTo(cx, pipY + pipR);
+      ctx.lineTo(cx - pipR, pipY);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.globalAlpha = 1;
+      ctx.shadowColor = theme.accent;
+      ctx.shadowBlur = 6 + 6 * pulseWave;
       ctx.fillStyle = theme.accent;
       ctx.fillRect(cx - PERFECT_HALF_WIDTH, state.groundY, PERFECT_HALF_WIDTH * 2, 4);
+      ctx.restore();
     }
   }
 
@@ -1030,11 +1068,70 @@ function render() {
     ctx.fillRect(rx - 4.5, headY - 3, 11, 2.2);
   }
 
-  // Part 3+ Glowing anime eye (or ninja eye)
-  if (part >= 3 || charId === 'ninja') {
-    ctx.fillStyle = theme.accent;
-    ctx.fillRect(rx + 3.5, headY - 1, 2.5, 2);
+  // Shining eyes + movement eye-shine trail
+  const isMoving = state.phase === 'WALKING' || state.phase === 'FALLING';
+  const eyePulse = 0.5 + 0.5 * Math.sin(performance.now() * (isMoving ? 0.022 : 0.006));
+  const eyeX = rx + 4;
+  const eyeY = headY - 0.5;
+
+  // Luminous trail behind the eyes while moving
+  const trail = state.runner.eyeTrail;
+  if (trail.length > 1) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.shadowColor = theme.accent;
+    ctx.shadowBlur = 10;
+    for (let i = 1; i < trail.length; i++) {
+      const a = trail[i - 1];
+      const b = trail[i];
+      const ratio = Math.max(0, b.life / b.maxLife);
+      ctx.globalAlpha = ratio * 0.72;
+      ctx.strokeStyle = theme.accent;
+      ctx.lineWidth = 0.6 + ratio * 2.0;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
+
+  // Glowing eyes (bright core + accent aura, extra flare when moving)
+  ctx.save();
+  ctx.shadowColor = theme.accent;
+  ctx.shadowBlur = isMoving ? 14 + eyePulse * 6 : 7 + eyePulse * 3;
+  ctx.fillStyle = theme.accent;
+  if (charId !== 'astro') {
+    // Sleek glowing eye + subtle trailing glint
+    ctx.beginPath();
+    ctx.ellipse(eyeX, eyeY, 2.2, 1.35, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(eyeX + 0.4, eyeY - 0.15, 0.85, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Bright glint on Astro's visor
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(rx + 4.5, headY - 0.3, 1.1, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 4-point star shine flare when moving
+  if (isMoving) {
+    const flareR = 4.2 + eyePulse * 2.4;
+    ctx.globalAlpha = 0.65 + 0.35 * eyePulse;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(eyeX - flareR, eyeY);
+    ctx.lineTo(eyeX + flareR, eyeY);
+    ctx.moveTo(eyeX, eyeY - flareR * 0.75);
+    ctx.lineTo(eyeX, eyeY + flareR * 0.75);
+    ctx.stroke();
+  }
+  ctx.restore();
 
   // Part 5+ / Summit Hero Golden Crown / Halo
   if (part >= 5 || charId === 'hero') {
@@ -1101,6 +1198,22 @@ function render() {
   }
 
   ctx.restore(); // end world space
+
+  // First-bridge onboarding hint (fades out once the first bridge is released)
+  if (state.currentIndex === 0 && (state.phase === 'IDLE' || state.phase === 'GROWING')) {
+    ctx.save();
+    ctx.globalAlpha = state.phase === 'GROWING' ? 0.55 : 0.78;
+    ctx.font = '600 11px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(10, 12, 20, 0.65)';
+    const hintText = 'LAND ON NEXT PILLAR · GOLD = BONUS';
+    const hintY = Math.min(state.height - 56, state.groundY + 52);
+    ctx.strokeText(hintText, state.width / 2, hintY);
+    ctx.fillStyle = theme.isLight ? 'rgba(15, 23, 42, 0.85)' : 'rgba(248, 250, 252, 0.88)';
+    ctx.fillText(hintText, state.width / 2, hintY);
+    ctx.restore();
+  }
 
   // Subtle Chasm Mist at the bottom
   const mistTop = state.groundY + 70;
