@@ -12,6 +12,7 @@ const PLAYER_TOKEN_KEY = 'opb_player_token_v1';
 export class LeaderboardClient {
   constructor() {
     this.isLive = true;
+    this.lastProfile = null;
   }
 
   getPlayerToken() {
@@ -51,6 +52,11 @@ export class LeaderboardClient {
       player_name: f.player_name?.stringValue || 'Anonymous',
       score: Number(f.score?.integerValue ?? f.score?.doubleValue ?? 0),
       perfects: Number(f.perfects?.integerValue ?? f.perfects?.doubleValue ?? 0),
+      lifetime_perfects: Number(f.lifetime_perfects?.integerValue ?? 0),
+      best_bridges: Number(f.best_bridges?.integerValue ?? 0),
+      summit_reached: Boolean(f.summit_reached?.booleanValue),
+      active_theme: f.active_theme?.stringValue || '',
+      active_character: f.active_character?.stringValue || '',
       player_token: f.player_token?.stringValue || '',
     };
   }
@@ -82,6 +88,7 @@ export class LeaderboardClient {
       targetExists = true;
       targetScore = existing.score;
       targetPerfects = existing.perfects;
+      this.lastProfile = existing;
     } else if (checkRes.status !== 404) {
       throw new Error(`Firestore check failed (${checkRes.status})`);
     }
@@ -183,9 +190,10 @@ export class LeaderboardClient {
   }
 
   /**
-   * Updates the player's single leaderboard document if this run beats their previous best.
+   * Updates the player's single leaderboard document if this run beats their previous best,
+   * and syncs unlock progress (lifetime_perfects, best_bridges, summit_reached, cosmetics).
    */
-  async submitScore(playerName, score, perfects) {
+  async submitScore(playerName, score, perfects, profile = null) {
     const cleanName = await this.claimName(playerName);
     const key = this.normalizeKey(cleanName);
     const token = this.getPlayerToken();
@@ -194,33 +202,54 @@ export class LeaderboardClient {
     const existingRes = await fetch(docUrl);
     let prevScore = 0;
     let prevPerfects = 0;
+    let prevLifetime = 0;
+    let prevBridges = 0;
+    let prevSummit = false;
     if (existingRes.ok) {
       const existing = this.parseDoc(await existingRes.json());
       prevScore = existing.score;
       prevPerfects = existing.perfects;
+      prevLifetime = existing.lifetime_perfects || 0;
+      prevBridges = existing.best_bridges || 0;
+      prevSummit = Boolean(existing.summit_reached);
     }
 
-    if (score > prevScore || (score === prevScore && perfects > prevPerfects)) {
-      const patchRes = await fetch(docUrl, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fields: {
-            player_name: { stringValue: cleanName },
-            player_token: { stringValue: token },
-            score: { integerValue: String(Math.floor(score)) },
-            perfects: { integerValue: String(Math.floor(perfects)) },
-            created_at: { timestampValue: new Date().toISOString() },
-          },
-        }),
-      });
+    const bestScore = Math.max(score, prevScore);
+    const bestPerfects =
+      score > prevScore ? perfects : score === prevScore ? Math.max(perfects, prevPerfects) : prevPerfects;
+    const lifetimePerfects = Math.max(prevLifetime, Number(profile?.lifetimePerfects) || 0);
+    const bestBridges = Math.max(prevBridges, Number(profile?.bestBridges) || 0);
+    const summitReached = prevSummit || Boolean(profile?.summitReached);
 
-      if (!patchRes.ok) {
-        throw new Error(`Firestore update failed (${patchRes.status})`);
-      }
+    const fields = {
+      player_name: { stringValue: cleanName },
+      player_token: { stringValue: token },
+      score: { integerValue: String(Math.floor(bestScore)) },
+      perfects: { integerValue: String(Math.floor(bestPerfects)) },
+      lifetime_perfects: { integerValue: String(Math.floor(lifetimePerfects)) },
+      best_bridges: { integerValue: String(Math.floor(bestBridges)) },
+      summit_reached: { booleanValue: summitReached },
+      created_at: { timestampValue: new Date().toISOString() },
+    };
+
+    if (profile?.activeThemeId) {
+      fields.active_theme = { stringValue: String(profile.activeThemeId) };
+    }
+    if (profile?.activeCharacterId) {
+      fields.active_character = { stringValue: String(profile.activeCharacterId) };
     }
 
-    return this.getRankSummary(Math.max(score, prevScore));
+    const patchRes = await fetch(docUrl, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields }),
+    });
+
+    if (!patchRes.ok) {
+      throw new Error(`Firestore update failed (${patchRes.status})`);
+    }
+
+    return this.getRankSummary(bestScore);
   }
 
   async getRankSummary(score) {

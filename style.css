@@ -399,7 +399,31 @@ kbd {
   font-weight: 700;
   letter-spacing: 0.14em;
   color: #f5c26b;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
+}
+
+.unlock-banner {
+  display: block;
+  width: 100%;
+  margin: 0 auto 14px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.38);
+  color: #7dd3fc;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.45;
+  text-align: center;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.unlock-banner:hover {
+  background: rgba(56, 189, 248, 0.2);
+  transform: translateY(-1px);
 }
 
 .modal-actions {
@@ -457,8 +481,36 @@ kbd {
 .themes-card {
   width: min(100%, 480px);
   max-height: 82dvh;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   text-align: left;
+}
+
+.themes-scroll-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(245, 194, 107, 0.35) transparent;
+}
+
+.themes-scroll-body::-webkit-scrollbar {
+  width: 5px;
+}
+
+.themes-scroll-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.themes-scroll-body::-webkit-scrollbar-thumb {
+  background: rgba(245, 194, 107, 0.32);
+  border-radius: 999px;
+}
+
+.themes-scroll-body::-webkit-scrollbar-thumb:hover {
+  background: rgba(245, 194, 107, 0.6);
 }
 
 .modal-section-label {
@@ -682,7 +734,12 @@ kbd {
   }
 
   .themes-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+
+  .theme-item {
+    padding: 10px 8px;
   }
 }
 

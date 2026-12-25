@@ -277,13 +277,42 @@ export class EntitlementStore {
   }
 
   recordRun(score, perfects, bridges = 0) {
+    const prevThemes = new Set(THEMES.filter((t) => this.isThemeUnlocked(t)).map((t) => t.id));
+    const prevChars = new Set(CHARACTERS.filter((c) => this.isCharacterUnlocked(c)).map((c) => c.id));
+
     const isNewBest = score > this.data.bestScore;
     if (isNewBest) this.data.bestScore = score;
     if (bridges > this.data.bestBridges) this.data.bestBridges = bridges;
     if (bridges >= 50) this.data.summitReached = true;
     this._unlockEarnedThemes(perfects);
     this.save();
-    return isNewBest;
+
+    const newlyUnlockedThemes = THEMES.filter((t) => !prevThemes.has(t.id) && this.isThemeUnlocked(t));
+    const newlyUnlockedCharacters = CHARACTERS.filter((c) => !prevChars.has(c.id) && this.isCharacterUnlocked(c));
+
+    return {
+      isNewBest,
+      newlyUnlockedThemes,
+      newlyUnlockedCharacters,
+    };
+  }
+
+  mergeRemoteProfile(remote) {
+    if (!remote || typeof remote !== 'object') return;
+    if (typeof remote.score === 'number' && remote.score > this.data.bestScore) {
+      this.data.bestScore = remote.score;
+    }
+    if (typeof remote.lifetime_perfects === 'number' && remote.lifetime_perfects > this.data.lifetimePerfects) {
+      this.data.lifetimePerfects = remote.lifetime_perfects;
+    }
+    if (typeof remote.best_bridges === 'number' && remote.best_bridges > this.data.bestBridges) {
+      this.data.bestBridges = remote.best_bridges;
+    }
+    if (remote.summit_reached) {
+      this.data.summitReached = true;
+    }
+    this._unlockEarnedThemes(0);
+    this.save();
   }
 
   /**

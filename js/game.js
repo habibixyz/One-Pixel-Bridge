@@ -25,6 +25,7 @@ const finalScoreEl = document.getElementById('final-score');
 const finalBestEl = document.getElementById('final-best');
 const finalPerfectsEl = document.getElementById('final-perfects');
 const newBestBanner = document.getElementById('new-best-banner');
+const unlockBanner = document.getElementById('unlock-banner');
 const btnRestart = document.getElementById('btn-restart');
 const btnShare = document.getElementById('btn-share');
 const shareToast = document.getElementById('share-toast');
@@ -548,7 +549,11 @@ function triggerGameOver() {
 
   btnRestart.innerHTML = 'Play Again <kbd>Space</kbd>';
 
-  const isNewBest = store.recordRun(state.score, state.perfects, state.bridges);
+  const { isNewBest, newlyUnlockedThemes, newlyUnlockedCharacters } = store.recordRun(
+    state.score,
+    state.perfects,
+    state.bridges
+  );
   updateHUD();
 
   const stage = getStageInfo(state.bridges);
@@ -565,16 +570,27 @@ function triggerGameOver() {
     newBestBanner.classList.add('hidden');
   }
 
+  const unlockedNames = [
+    ...newlyUnlockedCharacters.map((c) => c.name),
+    ...newlyUnlockedThemes.map((t) => t.name),
+  ];
+  if (unlockedNames.length > 0) {
+    unlockBanner.textContent = `UNLOCKED: ${unlockedNames.join(' · ')} — TAP TO EQUIP`;
+    unlockBanner.classList.remove('hidden');
+  } else {
+    unlockBanner.classList.add('hidden');
+  }
+
   worldRankBanner.classList.add('hidden');
   submitStatus.classList.add('hidden');
   const savedName = leaderboard.getSavedName();
   playerNameInput.value = savedName;
 
   if (state.score > 0 && savedName) {
-    // Auto-submit score for named players
+    // Auto-submit score & unlock progress for named players
     submitScoreRow.classList.add('hidden');
     leaderboard
-      .submitScore(savedName, state.score, state.perfects)
+      .submitScore(savedName, state.score, state.perfects, store.data)
       .then(({ rank, topPct }) => {
         worldRankBanner.textContent = `WORLD RANK #${rank} · TOP ${topPct}%`;
         worldRankBanner.classList.remove('hidden');
@@ -1351,7 +1367,8 @@ btnSubmitScore.addEventListener('click', async () => {
     const { rank, topPct } = await leaderboard.submitScore(
       playerNameInput.value,
       state.score,
-      state.perfects
+      state.perfects,
+      store.data
     );
     worldRankBanner.textContent = `WORLD RANK #${rank} · TOP ${topPct}%`;
     worldRankBanner.classList.remove('hidden');
@@ -1444,6 +1461,12 @@ btnThemes.addEventListener('click', () => {
   themesModal.classList.remove('hidden');
 });
 
+unlockBanner.addEventListener('click', () => {
+  gameoverModal.classList.add('hidden');
+  renderThemesModal();
+  themesModal.classList.remove('hidden');
+});
+
 btnCloseThemes.addEventListener('click', () => {
   themesModal.classList.add('hidden');
 });
@@ -1468,6 +1491,10 @@ btnJoinSave.addEventListener('click', async () => {
 
   try {
     await leaderboard.claimName(val);
+    if (leaderboard.lastProfile) {
+      store.mergeRemoteProfile(leaderboard.lastProfile);
+      updateHUD();
+    }
     joinNameInput.blur();
     syncPlayerNameUI();
   } catch (err) {

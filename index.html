@@ -112,6 +112,7 @@
           </div>
         </div>
         <div class="new-best-banner hidden" id="new-best-banner">NEW PERSONAL BEST</div>
+        <button type="button" class="unlock-banner hidden" id="unlock-banner"></button>
         <div class="world-rank-banner hidden" id="world-rank-banner"></div>
         <div class="submit-score-row" id="submit-score-row">
           <input type="text" id="player-name-input" class="name-input" maxlength="18" placeholder="Your @handle or name" aria-label="Player name" />
@@ -176,10 +177,12 @@
         <div class="themes-stats">
           <span>Lifetime Perfects: <strong id="lifetime-perfects">0</strong></span>
         </div>
-        <div class="modal-section-label">CHARACTERS (LEVEL UP IN-RUN)</div>
-        <div class="themes-grid" id="characters-grid"></div>
-        <div class="modal-section-label">WORLD THEMES</div>
-        <div class="themes-grid" id="themes-grid"></div>
+        <div class="themes-scroll-body">
+          <div class="modal-section-label">CHARACTERS (LEVEL UP IN-RUN)</div>
+          <div class="themes-grid" id="characters-grid"></div>
+          <div class="modal-section-label">WORLD THEMES</div>
+          <div class="themes-grid" id="themes-grid"></div>
+        </div>
       </div>
     </div>
   </div>
