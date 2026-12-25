@@ -1189,6 +1189,8 @@ function render() {
     ctx.globalAlpha = alpha;
     ctx.font = p.big ? '700 15px "JetBrains Mono", monospace' : '700 13px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
+    ctx.lineJoin = 'round';
+    ctx.miterLimit = 2;
     ctx.lineWidth = 3;
     ctx.strokeStyle = 'rgba(10, 12, 20, 0.72)';
     ctx.strokeText(p.text, p.x, p.y);
@@ -1202,15 +1204,17 @@ function render() {
   // First-bridge onboarding hint (fades out once the first bridge is released)
   if (state.currentIndex === 0 && (state.phase === 'IDLE' || state.phase === 'GROWING')) {
     ctx.save();
-    ctx.globalAlpha = state.phase === 'GROWING' ? 0.55 : 0.78;
+    ctx.globalAlpha = state.phase === 'GROWING' ? 0.65 : 0.88;
     ctx.font = '600 11px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
+    ctx.lineJoin = 'round';
+    ctx.miterLimit = 2;
     ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(10, 12, 20, 0.65)';
-    const hintText = 'LAND ON NEXT PILLAR · GOLD = BONUS';
+    const hintText = 'LAND ON NEXT PILLAR · GLOW = BONUS';
     const hintY = Math.min(state.height - 56, state.groundY + 52);
+    ctx.strokeStyle = theme.isLight ? 'rgba(255, 255, 255, 0.88)' : 'rgba(10, 12, 20, 0.78)';
     ctx.strokeText(hintText, state.width / 2, hintY);
-    ctx.fillStyle = theme.isLight ? 'rgba(15, 23, 42, 0.85)' : 'rgba(248, 250, 252, 0.88)';
+    ctx.fillStyle = theme.isLight ? 'rgba(15, 23, 42, 0.92)' : 'rgba(248, 250, 252, 0.92)';
     ctx.fillText(hintText, state.width / 2, hintY);
     ctx.restore();
   }
