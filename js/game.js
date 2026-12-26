@@ -4,7 +4,7 @@ import { ModifierManager } from './modifiers.js';
 import { leaderboard } from './leaderboard.js';
 import { stats } from './stats.js';
 import { getStageInfo, SUMMIT_BRIDGES } from './stages.js';
-import { evaluateLanding, formatRunEmojiGrid, PERFECT_HALF_WIDTH } from './engine.js';
+import { evaluateMultiLanding, formatRunEmojiGrid, PERFECT_HALF_WIDTH } from './engine.js';
 
 const canvas = document.getElementById('game-canvas');
 const ctx = canvas.getContext('2d');
@@ -248,7 +248,7 @@ function spawnNextPlatform() {
 }
 
 function fillUpcomingPlatforms() {
-  const maxAhead = state.width < 520 ? 2 : 3;
+  const maxAhead = 5;
   while (state.platforms.length - 1 - state.currentIndex < maxAhead) {
     spawnNextPlatform();
   }
@@ -441,14 +441,16 @@ function endHold() {
 
 function evaluateBridgeDrop() {
   sound.playDrop();
-  const next = state.platforms[state.currentIndex + 1];
-  const result = evaluateLanding(state.bridge.x, state.bridge.length, next);
+  const upcoming = state.platforms.slice(state.currentIndex + 1);
+  const result = evaluateMultiLanding(state.bridge.x, state.bridge.length, upcoming);
 
   state.runner.willSurvive = result.landed;
   state.runner.wasPerfect = result.isPerfect;
   state.runner.wasClutch = result.isClutch;
   state.runner.clutchPx = result.clutchPx;
   state.runner.targetX = result.targetX;
+  state.runner.landedOffset = result.landedOffset;
+  state.runner.skipped = result.skipped;
   if (!result.landed) {
     state.failReason = result.failReason;
   }
@@ -471,9 +473,11 @@ function finishCrossing() {
   }
 
   const prevStage = getStageInfo(state.bridges);
-  state.bridges += 1;
+  const offset = state.runner.landedOffset || 1;
+  const skipped = state.runner.skipped || 0;
+  state.bridges += offset;
   const nextStage = getStageInfo(state.bridges);
-  const next = state.platforms[state.currentIndex + 1];
+  const next = state.platforms[state.currentIndex + offset];
   const landX = next.x + next.w / 2;
 
   if (state.runner.wasPerfect) {
@@ -511,6 +515,13 @@ function finishCrossing() {
     state.popups.push({ x: landX, y: state.groundY - 18, text: '+1', color: theme.bridge, life: 0.95, maxLife: 0.95, big: false });
   }
 
+  if (skipped > 0) {
+    const skipBonus = skipped * 2;
+    state.score += skipBonus;
+    showCallout(`MEGA SKIP ×${skipped + 1} · +${skipBonus}`);
+    state.popups.push({ x: landX, y: state.groundY - 46, text: `SKIP +${skipBonus}`, color: theme.accent, life: 1.25, maxLife: 1.25, big: true });
+  }
+
   if (state.bridges === SUMMIT_BRIDGES) {
     sound.playPerfect(5);
     vibrate([20, 40, 30]);
@@ -536,8 +547,8 @@ function finishCrossing() {
 
   updateHUD();
 
-  // Advance camera to align next platform to anchor
-  state.currentIndex += 1;
+  // Advance camera to align landed platform to anchor
+  state.currentIndex += offset;
   const newCurr = state.platforms[state.currentIndex];
   const anchorLeft = getAnchorLeft();
   state.targetCameraX = newCurr.x - anchorLeft;
@@ -734,7 +745,7 @@ function update(dt) {
       state.phase = 'IDLE';
 
       // Prune old off-screen platforms to keep memory flat
-      if (state.currentIndex > 2) {
+      while (state.currentIndex > 2) {
         state.platforms.shift();
         state.currentIndex -= 1;
       }
@@ -1509,7 +1520,7 @@ async function openLeaderboardModal() {
   leaderboardList.innerHTML = '<div class="leaderboard-empty">Loading rankings...</div>';
 
   try {
-    const rows = await leaderboard.fetchTopScores(20);
+    const rows = await leaderboard.fetchTopScores(50);
     if (!rows.length) {
       leaderboardList.innerHTML = '<div class="leaderboard-empty">No scores yet. Play a round to claim #1!</div>';
       return;

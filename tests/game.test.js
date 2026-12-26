@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { getStageInfo, SUMMIT_BRIDGES } from '../js/stages.js';
 import { ModifierManager } from '../js/modifiers.js';
-import { evaluateLanding, formatRunEmojiGrid } from '../js/engine.js';
+import { evaluateLanding, evaluateMultiLanding, formatRunEmojiGrid } from '../js/engine.js';
 
 describe('stages.js', () => {
   it('progresses through Parts 1–5 before reaching The Summit at 50 bridges', () => {
@@ -91,5 +91,21 @@ describe('engine.js', () => {
     assert.equal(formatRunEmojiGrid(['P', 'C', 'O', 'X']), '🟨🟦🟩🟥');
     const longRun = Array.from({ length: 26 }, () => 'O');
     assert.equal(formatRunEmojiGrid(longRun), '…(2) ' + '🟩'.repeat(24));
+  });
+
+  it('allows long bridges to skip intermediate pillars and land on further ones', () => {
+    const upcoming = [
+      { x: 200, w: 60 },
+      { x: 340, w: 60 },
+      { x: 480, w: 60 },
+    ];
+    const skipOne = evaluateMultiLanding(100, 270, upcoming); // tipX = 370 (center of 2nd pillar)
+    assert.equal(skipOne.landed, true);
+    assert.equal(skipOne.isPerfect, true);
+    assert.equal(skipOne.landedOffset, 2);
+    assert.equal(skipOne.skipped, 1);
+
+    const missAll = evaluateMultiLanding(100, 325, upcoming); // tipX = 425 (25px past 2nd, 55px short of 3rd)
+    assert.equal(missAll.landed, false);
   });
 });

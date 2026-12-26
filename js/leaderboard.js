@@ -158,7 +158,7 @@ export class LeaderboardClient {
     return cleanName;
   }
 
-  async fetchTopScores(limit = 20) {
+  async fetchTopScores(limit = 50) {
     const res = await fetch(`${FIRESTORE_BASE}:runQuery`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

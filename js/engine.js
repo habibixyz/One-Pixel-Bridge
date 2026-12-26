@@ -40,6 +40,43 @@ export function evaluateLanding(bridgeX, bridgeLength, nextPlatform) {
 }
 
 /**
+ * Evaluates a dropped bridge against all upcoming platforms so long bridges
+ * can legitimately skip intermediate pillars and land on a further one.
+ */
+export function evaluateMultiLanding(bridgeX, bridgeLength, upcomingPlatforms) {
+  const tipX = bridgeX + bridgeLength;
+  for (let i = 0; i < upcomingPlatforms.length; i++) {
+    const plat = upcomingPlatforms[i];
+    if (tipX >= plat.x && tipX <= plat.x + plat.w) {
+      const res = evaluateLanding(bridgeX, bridgeLength, plat);
+      return {
+        ...res,
+        landedOffset: i + 1,
+        skipped: i,
+      };
+    }
+  }
+
+  // Missed every platform — report relative to the nearest one
+  let nearest = upcomingPlatforms[0];
+  let bestDist = Infinity;
+  for (const plat of upcomingPlatforms) {
+    const d = tipX < plat.x ? plat.x - tipX : tipX - (plat.x + plat.w);
+    if (d < bestDist) {
+      bestDist = d;
+      nearest = plat;
+    }
+  }
+
+  const miss = evaluateLanding(bridgeX, bridgeLength, nearest);
+  return {
+    ...miss,
+    landedOffset: 1,
+    skipped: 0,
+  };
+}
+
+/**
  * Formats a run's landing history ('P', 'C', 'O', 'X') as a compact emoji strip.
  */
 export function formatRunEmojiGrid(history) {
