@@ -149,14 +149,23 @@ function applyThemeToUI(theme) {
   const root = document.documentElement.style;
   if (theme.isLight) {
     root.setProperty('--sky-fg', 'rgba(24, 22, 20, 0.92)');
-    root.setProperty('--sky-muted', 'rgba(24, 22, 20, 0.65)');
+    root.setProperty('--sky-muted', 'rgba(24, 22, 20, 0.72)');
     root.setProperty('--sky-accent', '#b53127');
     root.setProperty('--sky-kbd-bg', 'rgba(24, 22, 20, 0.08)');
     root.setProperty('--sky-kbd-border', 'rgba(24, 22, 20, 0.24)');
     root.setProperty('--sky-title-shadow', 'none');
+    root.setProperty('--sky-subtitle-shadow', 'none');
     root.setProperty('--sky-input-bg', 'rgba(24, 22, 20, 0.06)');
     root.setProperty('--sky-input-border', 'rgba(24, 22, 20, 0.22)');
     root.setProperty('--sky-btn-active-fg', '#eae4d7');
+    root.setProperty('--pill-active-border', 'rgba(181, 49, 39, 0.75)');
+    root.setProperty('--pill-active-bg', 'rgba(181, 49, 39, 0.14)');
+    root.setProperty('--pill-active-fg', '#8f1d14');
+    root.setProperty('--pill-badge-bg', 'rgba(181, 49, 39, 0.2)');
+    root.setProperty('--pill-badge-fg', '#7a160e');
+    root.setProperty('--install-border', 'rgba(15, 118, 110, 0.55)');
+    root.setProperty('--install-bg', 'rgba(15, 118, 110, 0.12)');
+    root.setProperty('--install-fg', '#0f5e57');
   } else {
     root.setProperty('--sky-fg', 'rgba(255, 255, 255, 0.94)');
     root.setProperty('--sky-muted', 'rgba(255, 255, 255, 0.64)');
@@ -164,9 +173,18 @@ function applyThemeToUI(theme) {
     root.setProperty('--sky-kbd-bg', 'rgba(255, 255, 255, 0.14)');
     root.setProperty('--sky-kbd-border', 'rgba(255, 255, 255, 0.24)');
     root.setProperty('--sky-title-shadow', '0 8px 30px rgba(0, 0, 0, 0.35)');
+    root.setProperty('--sky-subtitle-shadow', '0 1px 10px rgba(0, 0, 0, 0.72)');
     root.setProperty('--sky-input-bg', 'rgba(255, 255, 255, 0.08)');
     root.setProperty('--sky-input-border', 'rgba(255, 255, 255, 0.22)');
     root.setProperty('--sky-btn-active-fg', '#0d111a');
+    root.setProperty('--pill-active-border', 'rgba(245, 194, 107, 0.7)');
+    root.setProperty('--pill-active-bg', 'rgba(245, 194, 107, 0.18)');
+    root.setProperty('--pill-active-fg', '#f5c26b');
+    root.setProperty('--pill-badge-bg', 'rgba(245, 194, 107, 0.25)');
+    root.setProperty('--pill-badge-fg', '#fde68a');
+    root.setProperty('--install-border', 'rgba(110, 231, 183, 0.5)');
+    root.setProperty('--install-bg', 'rgba(110, 231, 183, 0.14)');
+    root.setProperty('--install-fg', '#6ee7b7');
   }
 
   const metaTheme = document.querySelector('meta[name="theme-color"]');

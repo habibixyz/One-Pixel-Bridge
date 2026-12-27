@@ -36,8 +36,16 @@ export function createSeededRng(seedStr) {
   };
 }
 
+function getSafeStorage() {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 export class DailyTracker {
-  constructor(storage = typeof localStorage !== 'undefined' ? localStorage : null) {
+  constructor(storage = getSafeStorage()) {
     this.storage = storage;
     this.data = this.load();
   }

@@ -5,7 +5,12 @@
 class SoundEngine {
   constructor() {
     this.ctx = null;
-    this.muted = localStorage.getItem('opb_muted') === '1';
+    this.muted = false;
+    try {
+      this.muted = localStorage.getItem('opb_muted') === '1';
+    } catch (_) {
+      this.muted = false;
+    }
     this.stretchOsc = null;
     this.stretchGain = null;
     this.musicRunning = false;
@@ -31,7 +36,11 @@ class SoundEngine {
 
   toggleMute() {
     this.muted = !this.muted;
-    localStorage.setItem('opb_muted', this.muted ? '1' : '0');
+    try {
+      localStorage.setItem('opb_muted', this.muted ? '1' : '0');
+    } catch (_) {
+      // ignore storage errors in sandboxed iframes
+    }
     if (this.muted) {
       this.stopStretch();
       this.stopMusic();

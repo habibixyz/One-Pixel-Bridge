@@ -217,7 +217,7 @@ body {
   color: var(--sky-muted);
   margin-bottom: 20px;
   line-height: 1.5;
-  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.72);
+  text-shadow: var(--sky-subtitle-shadow, 0 1px 10px rgba(0, 0, 0, 0.72));
 }
 
 .overlay-prompt kbd {
@@ -961,25 +961,25 @@ kbd {
 }
 
 .mode-pill.active {
-  border-color: rgba(245, 194, 107, 0.7);
-  background: rgba(245, 194, 107, 0.18);
-  color: #f5c26b;
+  border-color: var(--pill-active-border, rgba(245, 194, 107, 0.7));
+  background: var(--pill-active-bg, rgba(245, 194, 107, 0.18));
+  color: var(--pill-active-fg, #f5c26b);
 }
 
 .streak-badge {
   padding: 2px 6px;
   border-radius: 999px;
-  background: rgba(245, 194, 107, 0.25);
-  color: #fde68a;
+  background: var(--pill-badge-bg, rgba(245, 194, 107, 0.25));
+  color: var(--pill-badge-fg, #fde68a);
   font-size: 10px;
 }
 
 .btn-install {
   padding: 7px 13px;
   border-radius: 999px;
-  border: 1px solid rgba(110, 231, 183, 0.5);
-  background: rgba(110, 231, 183, 0.14);
-  color: #6ee7b7;
+  border: 1px solid var(--install-border, rgba(110, 231, 183, 0.5));
+  background: var(--install-bg, rgba(110, 231, 183, 0.14));
+  color: var(--install-fg, #6ee7b7);
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;

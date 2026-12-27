@@ -16,18 +16,31 @@ export class LeaderboardClient {
   }
 
   getPlayerToken() {
-    let token = localStorage.getItem(PLAYER_TOKEN_KEY);
+    let token = null;
+    try {
+      token = localStorage.getItem(PLAYER_TOKEN_KEY);
+    } catch (_) {
+      token = null;
+    }
     if (!token) {
       token =
-        (crypto.randomUUID && crypto.randomUUID()) ||
+        (typeof crypto !== 'undefined' && crypto.randomUUID && crypto.randomUUID()) ||
         `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
-      localStorage.setItem(PLAYER_TOKEN_KEY, token);
+      try {
+        localStorage.setItem(PLAYER_TOKEN_KEY, token);
+      } catch (_) {
+        // ignore storage errors in sandboxed iframes
+      }
     }
     return token;
   }
 
   getSavedName() {
-    return localStorage.getItem(PLAYER_NAME_KEY) || '';
+    try {
+      return localStorage.getItem(PLAYER_NAME_KEY) || '';
+    } catch (_) {
+      return '';
+    }
   }
 
   normalizeKey(name) {
@@ -41,7 +54,11 @@ export class LeaderboardClient {
   saveNameLocally(name) {
     const clean = name.trim().slice(0, 18);
     if (clean) {
-      localStorage.setItem(PLAYER_NAME_KEY, clean);
+      try {
+        localStorage.setItem(PLAYER_NAME_KEY, clean);
+      } catch (_) {
+        // ignore storage errors in sandboxed iframes
+      }
     }
     return clean;
   }
