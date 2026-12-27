@@ -1764,6 +1764,12 @@ btnModeDaily.addEventListener('click', (e) => {
   }
 });
 
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+const isStandalone = window.matchMedia('(display-mode: fullscreen)').matches || window.navigator.standalone === true;
+if (isIOS && !isStandalone) {
+  btnInstall.classList.remove('hidden');
+}
+
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
   deferredInstallPrompt = e;
@@ -1772,11 +1778,14 @@ window.addEventListener('beforeinstallprompt', (e) => {
 
 btnInstall.addEventListener('click', async (e) => {
   e.stopPropagation();
-  if (!deferredInstallPrompt) return;
-  deferredInstallPrompt.prompt();
-  await deferredInstallPrompt.userChoice.catch(() => {});
-  deferredInstallPrompt = null;
-  btnInstall.classList.add('hidden');
+  if (deferredInstallPrompt) {
+    deferredInstallPrompt.prompt();
+    await deferredInstallPrompt.userChoice.catch(() => {});
+    deferredInstallPrompt = null;
+    btnInstall.classList.add('hidden');
+  } else if (isIOS) {
+    showCallout('TAP SHARE ↑ → ADD TO HOME SCREEN');
+  }
 });
 
 if ('serviceWorker' in navigator) {
