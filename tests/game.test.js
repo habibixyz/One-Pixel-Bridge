@@ -2,19 +2,20 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { getStageInfo, SUMMIT_BRIDGES } from '../js/stages.js';
-import { ModifierManager } from '../js/modifiers.js';
+import { ModifierManager, MODIFIERS } from '../js/modifiers.js';
 import { evaluateLanding, evaluateMultiLanding, formatRunEmojiGrid } from '../js/engine.js';
+import { createSeededRng, DailyTracker, getDailyDateKey } from '../js/daily.js';
 
 describe('stages.js', () => {
   it('progresses through Parts 1–5 before reaching The Summit at 50 bridges', () => {
     assert.equal(SUMMIT_BRIDGES, 50);
 
-    const p1 = getStageInfo(0);
+    const p1 = getStageInfo(4);
     assert.equal(p1.part, 1);
     assert.equal(p1.modifiersUnlocked, false);
     assert.equal(p1.atmosphereOverlay, null);
 
-    const p2 = getStageInfo(10);
+    const p2 = getStageInfo(5);
     assert.equal(p2.part, 2);
     assert.equal(p2.modifiersUnlocked, true);
     assert.ok(p2.atmosphereOverlay);
@@ -56,6 +57,14 @@ describe('modifiers.js', () => {
 
     assert.equal(mgr.onStep(10, () => 0), true);
     assert.notEqual(mgr.active.id, firstId);
+  });
+
+  it('triggers modifiers even when Perfects or Mega Skips jump past multiples of 5', () => {
+    const mgr = new ModifierManager();
+    assert.equal(mgr.onStep(4, () => 0), false);
+    // Score jumps from 4 -> 6 on a +2 Perfect
+    assert.equal(mgr.onStep(6, () => 0), true);
+    assert.equal(mgr.remaining, 3);
   });
 });
 
@@ -107,5 +116,51 @@ describe('engine.js', () => {
 
     const missAll = evaluateMultiLanding(100, 325, upcoming); // tipX = 425 (25px past 2nd, 55px short of 3rd)
     assert.equal(missAll.landed, false);
+  });
+});
+
+describe('daily.js & modifiers', () => {
+  it('produces identical deterministic sequences for the same daily seed', () => {
+    const r1 = createSeededRng('OPB-2026-12-27');
+    const r2 = createSeededRng('OPB-2026-12-27');
+    const r3 = createSeededRng('OPB-2026-12-28');
+
+    const seq1 = [r1(), r1(), r1(), r1()];
+    const seq2 = [r2(), r2(), r2(), r2()];
+    const seq3 = [r3(), r3(), r3(), r3()];
+
+    assert.deepEqual(seq1, seq2);
+    assert.notDeepEqual(seq1, seq3);
+  });
+
+  it('tracks daily streaks across consecutive days and resets on missed days', () => {
+    const mem = new Map();
+    const fakeStorage = {
+      getItem: (k) => mem.get(k) ?? null,
+      setItem: (k, v) => mem.set(k, v),
+    };
+    const tracker = new DailyTracker(fakeStorage);
+
+    const d1 = tracker.recordRun(12, 8, '2026-12-25');
+    assert.equal(d1.streak, 1);
+    assert.equal(d1.isNewDailyBest, true);
+
+    // Same day retry with lower score keeps streak 1 and best 12
+    const d1b = tracker.recordRun(6, 4, '2026-12-25');
+    assert.equal(d1b.streak, 1);
+    assert.equal(d1b.bestDailyScore, 12);
+
+    // Next consecutive day increments streak to 2
+    const d2 = tracker.recordRun(20, 14, '2026-12-26');
+    assert.equal(d2.streak, 2);
+
+    // Skipping a day resets streak to 1
+    const d4 = tracker.recordRun(9, 5, '2026-12-28');
+    assert.equal(d4.streak, 1);
+  });
+
+  it('includes drifting_ledge in MODIFIERS and formats UTC date keys', () => {
+    assert.ok(MODIFIERS.some((m) => m.id === 'drifting_ledge' && m.driftAmp > 0));
+    assert.equal(getDailyDateKey(new Date('2026-12-27T05:00:00Z')), '2026-12-27');
   });
 });

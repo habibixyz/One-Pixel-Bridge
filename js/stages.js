@@ -19,7 +19,7 @@ export const CAMPAIGN_PARTS = [
   {
     part: 2,
     name: 'Windward Ridge',
-    minBridges: 10,
+    minBridges: 5,
     growScale: 1.05,
     gapScale: 1.04,
     widthScale: 0.96,
@@ -29,7 +29,7 @@ export const CAMPAIGN_PARTS = [
   {
     part: 3,
     name: 'Mist Gorge',
-    minBridges: 20,
+    minBridges: 15,
     growScale: 1.1,
     gapScale: 1.08,
     widthScale: 0.92,
@@ -39,7 +39,7 @@ export const CAMPAIGN_PARTS = [
   {
     part: 4,
     name: 'Iron Spire',
-    minBridges: 30,
+    minBridges: 25,
     growScale: 1.15,
     gapScale: 1.12,
     widthScale: 0.88,
@@ -49,7 +49,7 @@ export const CAMPAIGN_PARTS = [
   {
     part: 5,
     name: 'Summit Approach',
-    minBridges: 40,
+    minBridges: 35,
     growScale: 1.2,
     gapScale: 1.15,
     widthScale: 0.84,

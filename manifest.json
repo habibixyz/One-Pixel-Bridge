@@ -1,0 +1,30 @@
+{
+  "name": "One-Pixel Bridge",
+  "short_name": "1-Pixel Bridge",
+  "description": "Hold to grow a bridge, release to drop it, and land dead-center for One-Pixel Perfect combos.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#0d0f18",
+  "theme_color": "#161b2e",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

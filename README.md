@@ -13,7 +13,7 @@ Created by **[@ritmir11](https://x.com/ritmir11)**.
 - **Solo Campaign & Endless Mastery:** Climb through 5 named Parts (*Foothills* → *Windward Ridge* → *Mist Gorge* → *Iron Spire* → *Summit Approach*) to reach **The Summit** at 50 bridges, then continue into **Endless Mastery** (`Mastery I`, `II`, …) for the global leaderboard.
 - **Chaos Modifiers (Part 2+):** Every 5 points once you reach Part 2 triggers a random 3-platform modifier:
   - `CROSSWIND` — Wind shifts bridge length on drop
-  - `2X SPEED GROW` — Bridge extends nearly twice as fast
+  - `1.5X SPEED GROW` — Bridge extends 1.5x faster
   - `RAZOR LEDGE` — Narrower target platforms
   - `GHOST BRIDGE` — Bridge fades invisible as it grows
   - `UPSIDE DOWN` — World flips vertically

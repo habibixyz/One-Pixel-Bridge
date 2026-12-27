@@ -5,6 +5,7 @@ import { leaderboard } from './leaderboard.js';
 import { stats } from './stats.js';
 import { getStageInfo, SUMMIT_BRIDGES } from './stages.js';
 import { evaluateMultiLanding, formatRunEmojiGrid, PERFECT_HALF_WIDTH } from './engine.js';
+import { DailyTracker, getDailyDateKey, createSeededRng } from './daily.js';
 
 const canvas = document.getElementById('game-canvas');
 const ctx = canvas.getContext('2d');
@@ -63,6 +64,14 @@ const btnChangeName = document.getElementById('btn-change-name');
 const stagePill = document.getElementById('stage-pill');
 const summitBadge = document.getElementById('summit-badge');
 const gameoverStageEl = document.getElementById('gameover-stage');
+
+const btnModeSolo = document.getElementById('btn-mode-solo');
+const btnModeDaily = document.getElementById('btn-mode-daily');
+const dailyStreakBadge = document.getElementById('daily-streak-badge');
+const btnInstall = document.getElementById('btn-install');
+
+const daily = new DailyTracker();
+let deferredInstallPrompt = null;
 const statsText = document.getElementById('stats-text');
 
 // Constants
@@ -76,6 +85,8 @@ const modifiers = new ModifierManager();
 // Game State
 const state = {
   phase: 'IDLE', // IDLE | GROWING | DROPPING | WALKING | SHIFTING | FALLING | GAMEOVER
+  mode: 'solo', // solo | daily
+  passedGhost: false,
   width: 0,
   height: 0,
   dpr: 1,
@@ -156,6 +167,18 @@ function applyThemeToUI(theme) {
     root.setProperty('--sky-input-bg', 'rgba(255, 255, 255, 0.08)');
     root.setProperty('--sky-input-border', 'rgba(255, 255, 255, 0.22)');
     root.setProperty('--sky-btn-active-fg', '#0d111a');
+  }
+
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme && theme.skyTop) {
+    metaTheme.setAttribute('content', theme.skyTop);
+  }
+  const appleBar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+  if (appleBar) {
+    appleBar.setAttribute('content', theme.isLight ? 'default' : 'black-translucent');
+  }
+  if (theme.platform) {
+    document.body.style.backgroundColor = theme.platform;
   }
 }
 
@@ -241,9 +264,18 @@ function spawnNextPlatform() {
     (baseMinW + state.rng() * (baseMaxW - baseMinW)) * stage.widthScale * modWidthScale
   );
 
+  const x = prev.x + prev.w + gap;
+  const driftAmp = activeMod && activeMod.driftAmp ? activeMod.driftAmp : 0;
+  const driftSpeed = activeMod && activeMod.driftSpeed ? activeMod.driftSpeed : 0;
+
   state.platforms.push({
-    x: prev.x + prev.w + gap,
+    x,
+    baseX: x,
     w,
+    bridgeIndex: (prev.bridgeIndex || 0) + 1,
+    driftAmp,
+    driftSpeed,
+    driftPhase: driftAmp > 0 ? state.rng() * Math.PI * 2 : 0,
   });
 }
 
@@ -254,13 +286,26 @@ function fillUpcomingPlatforms() {
   }
 }
 
+function syncDailyUI() {
+  btnModeSolo.classList.toggle('active', state.mode === 'solo');
+  btnModeDaily.classList.toggle('active', state.mode === 'daily');
+  if (daily.data.streak > 0) {
+    dailyStreakBadge.textContent = `${daily.data.streak}d`;
+    dailyStreakBadge.classList.remove('hidden');
+  } else {
+    dailyStreakBadge.classList.add('hidden');
+  }
+}
+
 function resetGame() {
   sound.stopStretch();
   modifiers.reset();
-  state.rng = Math.random;
+  state.rng = state.mode === 'daily' ? createSeededRng(`OPB-${getDailyDateKey()}`) : Math.random;
+  state.passedGhost = false;
 
   summitBadge.classList.toggle('hidden', !store.data.summitReached);
   syncPlayerNameUI();
+  syncDailyUI();
 
   state.phase = 'IDLE';
   state.score = 0;
@@ -283,7 +328,7 @@ function resetGame() {
   const anchorLeft = getAnchorLeft();
   const firstW = state.width < 520 ? 74 : 86;
 
-  state.platforms = [{ x: anchorLeft, w: firstW }];
+  state.platforms = [{ x: anchorLeft, baseX: anchorLeft, w: firstW, bridgeIndex: 0, driftAmp: 0, driftSpeed: 0, driftPhase: 0 }];
   state.currentIndex = 0;
   state.cameraX = 0;
   state.targetCameraX = 0;
@@ -312,9 +357,17 @@ function resetGame() {
   shareToast.classList.add('hidden');
 }
 
+function getTargetBestBridges() {
+  if (state.mode === 'daily') {
+    return daily.getTodayBest().bridges;
+  }
+  return store.data.bestBridges || 0;
+}
+
 function updateHUD() {
   scoreDisplay.textContent = String(state.score);
-  bestDisplay.textContent = String(Math.max(store.data.bestScore, state.score));
+  const modeBest = state.mode === 'daily' ? daily.getTodayBest().score : store.data.bestScore;
+  bestDisplay.textContent = String(Math.max(modeBest, state.score));
 
   if (state.combo >= 2) {
     comboPill.classList.remove('hidden');
@@ -331,7 +384,7 @@ function updateHUD() {
   }
 
   const stage = getStageInfo(state.bridges);
-  stagePill.textContent = stage.label;
+  stagePill.textContent = state.mode === 'daily' ? `DAILY · ${stage.label}` : stage.label;
 }
 
 let calloutTimer = null;
@@ -522,6 +575,12 @@ function finishCrossing() {
     state.popups.push({ x: landX, y: state.groundY - 46, text: `SKIP +${skipBonus}`, color: theme.accent, life: 1.25, maxLife: 1.25, big: true });
   }
 
+  const ghostBridge = getTargetBestBridges();
+  if (!state.passedGhost && ghostBridge > 0 && state.bridges > ghostBridge) {
+    state.passedGhost = true;
+    showCallout('NEW RECORD PACE!');
+  }
+
   if (state.bridges === SUMMIT_BRIDGES) {
     sound.playPerfect(5);
     vibrate([20, 40, 30]);
@@ -567,16 +626,23 @@ function triggerGameOver() {
     state.perfects,
     state.bridges
   );
+  const dailyResult = state.mode === 'daily' ? daily.recordRun(state.score, state.bridges) : null;
+  syncDailyUI();
   updateHUD();
 
   const stage = getStageInfo(state.bridges);
   gameoverReason.textContent = state.failReason;
-  gameoverStageEl.textContent = `${stage.isMastery ? `SUMMIT · ${stage.name.toUpperCase()}` : `PART ${stage.part} · ${stage.name.toUpperCase()}`} · BRIDGE ${state.bridges}`;
+  gameoverStageEl.textContent = `${state.mode === 'daily' ? `DAILY (${getDailyDateKey()}) · ` : ''}${stage.isMastery ? `SUMMIT · ${stage.name.toUpperCase()}` : `PART ${stage.part} · ${stage.name.toUpperCase()}`} · BRIDGE ${state.bridges}`;
   finalScoreEl.textContent = String(state.score);
-  finalBestEl.textContent = String(store.data.bestScore);
+  finalBestEl.textContent = String(state.mode === 'daily' && dailyResult ? dailyResult.bestDailyScore : store.data.bestScore);
   finalPerfectsEl.textContent = String(state.perfects);
 
-  if (isNewBest && state.score > 0) {
+  if (state.mode === 'daily' && dailyResult) {
+    newBestBanner.textContent = dailyResult.isNewDailyBest
+      ? `NEW DAILY BEST · ${dailyResult.streak}D STREAK`
+      : `DAILY STREAK: ${dailyResult.streak}D`;
+    newBestBanner.classList.remove('hidden');
+  } else if (isNewBest && state.score > 0) {
     newBestBanner.textContent = 'NEW PERSONAL BEST';
     newBestBanner.classList.remove('hidden');
   } else {
@@ -708,6 +774,17 @@ function update(dt) {
   if (state.hitStop > 0) {
     state.hitStop = Math.max(0, state.hitStop - dt);
     return;
+  }
+
+  // Oscillate any drifting ledges while player is aiming
+  if (state.phase === 'IDLE' || state.phase === 'GROWING') {
+    const nowSec = performance.now() * 0.001;
+    for (let i = state.currentIndex + 1; i < state.platforms.length; i++) {
+      const p = state.platforms[i];
+      if (p.driftAmp > 0) {
+        p.x = p.baseX + Math.sin(nowSec * p.driftSpeed + p.driftPhase) * p.driftAmp;
+      }
+    }
   }
 
   if (state.phase === 'GROWING') {
@@ -920,6 +997,33 @@ function render() {
     // Subtle top edge highlight
     ctx.fillStyle = theme.platformHighlight;
     ctx.fillRect(p.x, state.groundY, p.w, 2);
+
+    // Personal-Best Ghost Flag on the pillar where your record ended
+    const ghostBridge = getTargetBestBridges();
+    if (ghostBridge > 0 && p.bridgeIndex === ghostBridge) {
+      const gx = p.x + p.w * 0.5;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(gx, state.groundY);
+      ctx.lineTo(gx, state.groundY - 34);
+      ctx.stroke();
+
+      ctx.fillStyle = theme.accent;
+      ctx.beginPath();
+      ctx.moveTo(gx, state.groundY - 34);
+      ctx.lineTo(gx + 14, state.groundY - 28);
+      ctx.lineTo(gx, state.groundY - 22);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.font = '700 9px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+      ctx.fillText('BEST', gx, state.groundY - 39);
+      ctx.restore();
+    }
 
     // Draw "One-Pixel Perfect" center marker + pulsing beacon on the upcoming target platform
     if (i === state.currentIndex + 1) {
@@ -1643,6 +1747,41 @@ btnChangeName.addEventListener('click', () => {
   playerTag.classList.add('hidden');
   joinNameInput.focus();
 });
+
+btnModeSolo.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (state.mode !== 'solo') {
+    state.mode = 'solo';
+    resetGame();
+  }
+});
+
+btnModeDaily.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (state.mode !== 'daily') {
+    state.mode = 'daily';
+    resetGame();
+  }
+});
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  btnInstall.classList.remove('hidden');
+});
+
+btnInstall.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  if (!deferredInstallPrompt) return;
+  deferredInstallPrompt.prompt();
+  await deferredInstallPrompt.userChoice.catch(() => {});
+  deferredInstallPrompt = null;
+  btnInstall.classList.add('hidden');
+});
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
 
 window.addEventListener('resize', resize);
 

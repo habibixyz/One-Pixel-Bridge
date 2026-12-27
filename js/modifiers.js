@@ -14,9 +14,9 @@ export const MODIFIERS = [
   },
   {
     id: 'speed_grow',
-    name: '2X SPEED GROW',
-    description: 'Bridge grows twice as fast',
-    lengthMultiplier: 1.85,
+    name: '1.5X SPEED GROW',
+    description: 'Bridge grows 1.5x faster',
+    lengthMultiplier: 1.5,
     windOffsetRange: 0,
     targetWidthScale: 1.0,
     ghostAfter: null,
@@ -51,6 +51,20 @@ export const MODIFIERS = [
     targetWidthScale: 1.0,
     ghostAfter: null,
     gravityFlip: true,
+    driftAmp: 0,
+    driftSpeed: 0,
+  },
+  {
+    id: 'drifting_ledge',
+    name: 'DRIFTING LEDGE',
+    description: 'Target platform glides left and right',
+    lengthMultiplier: 1.0,
+    windOffsetRange: 0,
+    targetWidthScale: 1.0,
+    ghostAfter: null,
+    gravityFlip: false,
+    driftAmp: 22,
+    driftSpeed: 2.1,
   },
 ];
 
@@ -59,29 +73,37 @@ export class ModifierManager {
     this.active = null;
     this.remaining = 0;
     this.lastId = null;
+    this.lastBucket = 0;
   }
 
   reset() {
     this.active = null;
     this.remaining = 0;
     this.lastId = null;
+    this.lastBucket = 0;
   }
 
   /**
    * Called after each successful crossing.
-   * Activates a random modifier every 5 points for 3 platforms.
-   * Returns true if a new modifier just started.
+   * Activates a random modifier whenever score crosses a 5-point threshold
+   * (so +2 Perfects / Mega Skips never skip a trigger).
    */
   onStep(score, rng = Math.random) {
+    const bucket = Math.floor(score / 5);
+
     if (this.active) {
       this.remaining -= 1;
       if (this.remaining <= 0) {
         this.active = null;
       }
+      if (bucket > this.lastBucket) {
+        this.lastBucket = bucket;
+      }
       return false;
     }
 
-    if (score >= 5 && score % 5 === 0) {
+    if (bucket >= 1 && bucket > this.lastBucket) {
+      this.lastBucket = bucket;
       const pool = MODIFIERS.filter((m) => m.id !== this.lastId);
       this.active = pool[Math.floor(rng() * pool.length)];
       this.lastId = this.active.id;
